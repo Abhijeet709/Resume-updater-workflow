@@ -5,8 +5,8 @@ Honestly tailor a resume to a job description: research the company/role, refram
 ## Requirements
 
 - Python 3.11+
-- `OPENAI_API_KEY`
-- `TAVILY_API_KEY` (unless you pass `--skip-research`)
+- **LLM:** `OPENAI_API_KEY`, **or** a local [Ollama](https://ollama.com) server (`ollama serve` + a pulled model)
+- **Research (optional):** `TAVILY_API_KEY` — without it, company intel is inferred from the job text only (or use `--skip-research`)
 
 ## Setup
 
@@ -19,7 +19,17 @@ source .venv/bin/activate
 
 pip install -e ".[dev]"
 cp .env.example .env
-# Edit .env with your API keys
+# Edit .env with your API keys — or leave OPENAI_API_KEY empty to use Ollama
+```
+
+### Ollama fallback
+
+If `OPENAI_API_KEY` is not set, the pipeline uses Ollama’s OpenAI-compatible API:
+
+```bash
+ollama serve
+ollama pull llama3.2
+# optional overrides in .env: OLLAMA_BASE_URL, OLLAMA_MODEL
 ```
 
 ## Usage
@@ -40,8 +50,8 @@ Job input can be a file path or a URL. Resume input supports `.txt`, `.md`, and 
 | `--job` | Path to JD file or job posting URL |
 | `--resume` | Path to resume (`.txt` / `.md` / `.docx`) |
 | `--out` | Output directory (default: `output/`) |
-| `--model` | Override OpenAI model |
-| `--skip-research` | Skip Tavily research (offline/dev) |
+| `--model` | Override model name (OpenAI or Ollama) |
+| `--skip-research` | Skip web research (offline/dev) |
 | `--format` | Output format: `md` or `docx` (default: `md`) |
 
 ## Outputs
@@ -76,8 +86,15 @@ With keys in `.env`:
 resume-updater run --job examples/sample_job.md --resume examples/sample_resume.md --out output/
 ```
 
-Without research (still needs OpenAI):
+Without research:
 
 ```bash
+resume-updater run --job examples/sample_job.md --resume examples/sample_resume.md --skip-research
+```
+
+With local Ollama (no OpenAI/Tavily keys):
+
+```bash
+# ensure `ollama serve` is running and OLLAMA_MODEL is pulled
 resume-updater run --job examples/sample_job.md --resume examples/sample_resume.md --skip-research
 ```

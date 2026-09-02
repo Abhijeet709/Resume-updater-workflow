@@ -32,8 +32,8 @@ def run_cmd(
     job: str = typer.Option(..., "--job", help="Path to JD file, job URL, or pasted path"),
     resume: Path = typer.Option(..., "--resume", exists=True, dir_okay=False, readable=True),
     out: Path = typer.Option(Path("output"), "--out", help="Output directory"),
-    model: Optional[str] = typer.Option(None, "--model", help="Override OpenAI model"),
-    skip_research: bool = typer.Option(False, "--skip-research", help="Skip Tavily research"),
+    model: Optional[str] = typer.Option(None, "--model", help="Override model (OpenAI or Ollama)"),
+    skip_research: bool = typer.Option(False, "--skip-research", help="Skip web research"),
     format: str = typer.Option("md", "--format", help="Output format: md or docx"),
 ) -> None:
     """Run the full tailor + score pipeline."""

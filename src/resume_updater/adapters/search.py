@@ -1,10 +1,14 @@
-"""Tavily web search adapter."""
+"""Tavily web search adapter (no-op / empty when key missing)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from resume_updater.config import get_settings
+from rich.console import Console
+
+from resume_updater.config import get_settings, has_tavily_key
+
+console = Console(stderr=True)
 
 
 @dataclass
@@ -17,10 +21,8 @@ class SearchHit:
 
 def search(query: str, *, max_results: int = 5) -> list[SearchHit]:
     settings = get_settings()
-    if not settings.tavily_api_key:
-        raise RuntimeError(
-            "TAVILY_API_KEY is not set. Copy .env.example to .env, or pass --skip-research."
-        )
+    if not has_tavily_key(settings):
+        return []
 
     from tavily import TavilyClient
 
@@ -42,3 +44,7 @@ def search(query: str, *, max_results: int = 5) -> list[SearchHit]:
             )
         )
     return hits
+
+
+def tavily_available() -> bool:
+    return has_tavily_key()
