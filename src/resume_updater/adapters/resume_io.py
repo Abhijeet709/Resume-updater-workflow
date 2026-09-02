@@ -1,4 +1,4 @@
-"""Resume file read/write helpers (.txt, .md, .docx)."""
+"""Resume file read/write helpers (.txt, .md, .docx, .pdf)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 from docx import Document
 
 
-SUPPORTED_READ = {".txt", ".md", ".markdown", ".docx"}
+SUPPORTED_READ = {".txt", ".md", ".markdown", ".docx", ".pdf"}
 
 
 def read_resume(path: Path) -> str:
@@ -16,9 +16,11 @@ def read_resume(path: Path) -> str:
         raise FileNotFoundError(f"Resume not found: {path}")
     suffix = path.suffix.lower()
     if suffix not in SUPPORTED_READ:
-        raise ValueError(f"Unsupported resume type '{suffix}'. Use .txt, .md, or .docx")
+        raise ValueError(f"Unsupported resume type '{suffix}'. Use .txt, .md, .docx, or .pdf")
     if suffix == ".docx":
         return _read_docx(path)
+    if suffix == ".pdf":
+        return _read_pdf(path)
     return path.read_text(encoding="utf-8")
 
 
@@ -60,6 +62,24 @@ def _read_docx(path: Path) -> str:
         if text:
             parts.append(text)
     return "\n".join(parts)
+
+
+def _read_pdf(path: Path) -> str:
+    from pypdf import PdfReader
+
+    reader = PdfReader(str(path))
+    parts: list[str] = []
+    for page in reader.pages:
+        text = (page.extract_text() or "").strip()
+        if text:
+            parts.append(text)
+    joined = "\n\n".join(parts).strip()
+    if not joined:
+        raise ValueError(
+            "Could not extract text from PDF. It may be scanned/image-only; "
+            "upload a text-based PDF, .docx, .md, or .txt instead."
+        )
+    return joined
 
 
 def load_job_text(job_input: str) -> tuple[str, str]:

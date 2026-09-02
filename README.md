@@ -32,7 +32,63 @@ ollama pull llama3.2
 # optional overrides in .env: OLLAMA_BASE_URL, OLLAMA_MODEL
 ```
 
-## Usage
+## Docker
+
+### Recommended: Compose (separate backend + frontend servers)
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+| Service | URL |
+|---------|-----|
+| Frontend (nginx) | http://localhost:5173 |
+| Backend API | http://localhost:8000 |
+
+The frontend container proxies `/api` to the API container.
+
+### Single image (API serves UI)
+
+```bash
+docker build -t resume-updater .
+docker run --rm -p 8000:8000 --env-file .env \
+  --add-host=host.docker.internal:host-gateway \
+  resume-updater
+```
+
+Open http://localhost:8000 (API at `/api`, UI at `/`).
+
+> For local Ollama from Docker, use `OLLAMA_BASE_URL=http://host.docker.internal:11434/v1` (Compose sets this by default).
+
+The frontend lives in [`frontend/`](frontend/) (Vite). The API is FastAPI on port 8000.
+
+**Terminal 1 — API**
+
+```bash
+pip install -e ".[dev]"
+resume-updater-api
+# or: uvicorn resume_updater.api:app --reload --port 8000
+```
+
+**Terminal 2 — Frontend**
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173 — paste a job URL, upload a resume, and view the tailored resume plus fit score on the same page.
+
+### API
+
+- `GET /api/health`
+- `POST /api/run` — multipart form: `job`, `resume`, optional `skip_research`, `model`
+- `GET /api/runs/{run_id}/tailored_resume.md`
+- `GET /api/runs/{run_id}/selection_report.json`
+
+## CLI Usage
 
 ```bash
 resume-updater run \
@@ -41,14 +97,14 @@ resume-updater run \
   --out output/
 ```
 
-Job input can be a file path or a URL. Resume input supports `.txt`, `.md`, and `.docx`.
+Job input can be a file path or a URL. Resume input supports `.txt`, `.md`, `.docx`, and `.pdf`.
 
 ### Flags
 
 | Flag | Description |
 |------|-------------|
 | `--job` | Path to JD file or job posting URL |
-| `--resume` | Path to resume (`.txt` / `.md` / `.docx`) |
+| `--resume` | Path to resume (`.txt` / `.md` / `.docx` / `.pdf`) |
 | `--out` | Output directory (default: `output/`) |
 | `--model` | Override model name (OpenAI or Ollama) |
 | `--skip-research` | Skip web research (offline/dev) |
