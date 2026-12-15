@@ -1,0 +1,134 @@
+HOW TO EXTEND THE BACKEND, AND WHAT THE TESTS CHECK
+=====================================================
+
+The design goal was: new features should be new steps, not a rewrite of
+the steps that already exist.
+
+Add a step
+----------
+Suppose you want a cover letter after the resume is rewritten.
+
+1. Create a file stages/cover_letter.py.
+
+2. Write a function:
+
+       def run(ctx):
+           ...
+
+   Read fields that earlier steps have already filled.
+   For a cover letter, that means ctx.job and ctx.tailored at least.
+   Do not import rewrite_resume and call it. The runner already did.
+
+3. If you need to store the letter, add a form under schemas/ and add a
+   field on PipelineContext in pipeline.py.
+   Give the field a default of None so old tests that build a context
+   by hand do not break.
+
+4. Open stages/__init__.py and insert your function in DEFAULT_STAGES
+   at the point where its inputs exist.
+   Both the terminal and the website use that same list, so you do not
+   register the step twice.
+
+   A cover letter that must also survive the honesty check belongs
+   before verify, and verify would need to learn about the letter.
+   A cover letter that is allowed to be a separate document can sit
+   after verify and before write_outputs.
+
+5. If the form should be saved automatically, add a line to the mapping
+   inside _persist_after_stage in pipeline.py.
+   Otherwise write the file yourself in the step, the way write_outputs
+   does.
+
+6. Put the AI instructions in prompts/your_file.md and load them with
+   load_prompt. Call the model only through adapters.llm.chat_json.
+
+7. If the website should show the new text, add a field to RunResponse
+   in api.py and teach frontend/src/app.js to display it.
+   That last part is the only reason to touch the website.
+
+Swap the AI or the search engine
+--------------------------------
+Keep the function names chat_json and search.
+Change the inside of adapters/llm.py or adapters/search.py.
+Stages should not notice.
+
+Change the score
+----------------
+Edit scoring/weights.py and the arithmetic in stages/score_fit.py
+together. Change SCORER_VERSION so new reports are labeled differently
+from old ones.
+
+
+The tests, in plain language
+----------------------------
+Tests live in backend/tests.
+They do not call OpenAI, Ollama, or Tavily.
+When a test needs an AI answer, it substitutes a fake function.
+
+Run them from the backend folder:
+
+    pytest
+
+pyproject.toml tells pytest to look at the tests folder and to put src
+on the import path, so "import resume_updater" works.
+
+test_schemas.py
+    Builds each important form, saves it to a dictionary, loads it back,
+    and checks a few fields. This catches a rename that forgets a default,
+    or a field that accidentally became required.
+
+test_verify.py
+    Builds a tiny original resume that knows Python, SQL, and JavaScript,
+    with JS as an alias.
+    A rewrite that lists Kubernetes must fail.
+    A rewrite that lists JS must pass, because of the alias.
+    A rewrite that cites bullet exp9-b9 must fail, because that bullet
+    was never on the original.
+    The AI checker is replaced with a fake so the test does not need a
+    network.
+
+test_score_fit.py
+    Builds a gap worksheet with known counts and checks that the
+    percentage matches the formula by hand.
+    A second test has a missing critical skill and checks that a risk
+    flag mentions it and that the percentage is under 70.
+
+test_pipeline_mocked.py
+    Runs all eight stages with skip_research turned on, and a queue of
+    fake AI answers in the right order: job extract, resume, gap bundle,
+    tailored resume, verification ok.
+    Then it checks that the output folder contains the tailored resume,
+    the report, the job JSON, and the company JSON, and that the fake
+    queue is empty (every answer was consumed, and we did not call the
+    AI an extra time).
+
+test_resume_io.py
+    Reads a small markdown resume.
+    Writes markdown and a docx and checks the files exist.
+    Loads a job from a file and checks the source label is "file".
+    Builds a tiny PDF with the words "Alex Rivera" and "Python" and
+    checks we can read them.
+    Builds a blank PDF and checks we raise the "could not extract text"
+    error.
+
+test_ollama_fallback.py
+    A settings object with an OpenAI key resolves to OpenAI.
+    A settings object with a blank key resolves to Ollama.
+    A key that is only spaces also resolves to Ollama.
+    The JSON cleaner can pull an object out of surrounding sentences.
+    The client helper points at localhost port 11434 when there is no
+    OpenAI key.
+    A connection error from the Ollama path becomes the friendly
+    RuntimeError that mentions Ollama.
+
+test_api.py
+    GET /api/health returns ok.
+    Uploading a file named resume.exe is a 400.
+    A successful POST is tested by replacing run_pipeline with a function
+    that fills in a job, a tailored resume, and a report, without doing
+    any real work. The response must contain the percentage and the
+    resume text.
+
+If you add a stage that calls the AI, add a test that fakes chat_json.
+Do not write a test that needs a real API key. Those fail on any machine
+that does not have a key, including the next intern's laptop.

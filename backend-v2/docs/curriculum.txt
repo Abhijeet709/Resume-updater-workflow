@@ -1,0 +1,208 @@
+CURRICULUM — WHAT YOU LEARN AND WHAT YOU BUILD
+==============================================
+
+Rule of this curriculum
+-----------------------
+Every phase has three parts:
+  LEARN   — concepts and why they exist
+  BUILD   — a small amount of real code
+  PROVE   — a test or a manual check that the piece works alone
+
+Do not start Phase N+1 until Phase N's PROVE step passes.
+
+
+Phase 0 — Mental model (no LangGraph yet)
+-----------------------------------------
+LEARN
+  - Workflow vs autonomous multi-agent chatter
+  - Shared state as a "folder of forms"
+  - Why we pause for humans
+  - What "never fabricate" means as a design rule
+
+BUILD
+  - This folder structure
+  - Empty Python package resume_platform
+
+PROVE
+  - Exercise 00: draw the flow in your own words
+  - Lesson quiz at the end of 00-mental-model.txt
+
+
+Phase 1 — Pydantic domain models
+--------------------------------
+LEARN
+  - What a schema is
+  - Validation, defaults, nested models
+  - Why structured LLM output needs a schema first
+
+BUILD
+  - models for Resume, Job, DomainContext, EvaluationFinding,
+    Recommendation, ApprovalDecision, WorkflowState (skeleton)
+
+PROVE
+  - Unit tests that reject invalid scores and empty required fields
+  - Exercise 01: invent one Recommendation by hand as JSON
+
+
+Phase 2 — Document I/O
+----------------------
+LEARN
+  - PDF text extraction vs OCR
+  - DOCX as XML under the hood (high level)
+  - Why we keep the original file immutable
+
+BUILD
+  - extractors for PDF/DOCX -> plain text
+  - later: writers for optimized DOCX/PDF
+
+PROVE
+  - Extract sample_resume.docx/pdf fixtures to text
+
+
+Phase 3 — LLM adapter
+---------------------
+LEARN
+  - Chat completions API shape
+  - System vs user messages
+  - Structured outputs / JSON schema validation
+  - Temperature, retries, cost awareness
+  - Provider abstraction (OpenAI vs Ollama)
+
+BUILD
+  - llm.chat_json(system, user, response_model)
+  - Config from environment
+
+PROVE
+  - Mocked unit test (no live key required)
+  - Optional live smoke with --skip if no key
+
+
+Phase 4 — Domain enrichment
+---------------------------
+LEARN
+  - Domain as context, not as a second job description
+  - Retrieval vs hard-coded knowledge packs
+  - Prompt injection risk from resumes and URLs
+
+BUILD
+  - DomainIdentifier node (structured output)
+  - DomainContextRetriever (start with static packs; vector later)
+
+PROVE
+  - Same job text yields a domain label + relevant terms
+  - Domain pack cannot invent a must-have not in the job
+
+
+Phase 5 — LangGraph fundamentals
+--------------------------------
+LEARN
+  - StateGraph, State, reducers
+  - Nodes and edges
+  - Parallel fan-out / fan-in
+  - Why "agents" here are typed nodes, not free chatbots
+
+BUILD
+  - Graph: ingest -> identify_domain -> retrieve_context
+           -> fan-out six evaluators -> aggregate
+
+PROVE
+  - One integration test with mocked LLM returns six findings
+  - Aggregator produces Recommendations
+
+
+Phase 6 — Human-in-the-loop
+---------------------------
+LEARN
+  - interrupt()
+  - Checkpointers (MemorySaver then Postgres)
+  - Thread id / run id
+  - Resume with Command(resume=...)
+
+BUILD
+  - Pause after aggregation
+  - Resume with accept/reject/edit map
+
+PROVE
+  - Graph stops with recommendations and no rewrite yet
+  - Resume applies only accepted items
+
+
+Phase 7 — Aggregator and scoring
+--------------------------------
+LEARN
+  - Deterministic merge beats another LLM "summarize everything"
+  - Weights, evidence, contradiction handling
+
+BUILD
+  - Aggregator service + configurable weights
+  - Overall score from agent subscores
+
+PROVE
+  - Duplicate recommendations merge
+  - Contradiction flagged with both evidence refs
+
+
+Phase 8 — Optimize + verify
+---------------------------
+LEARN
+  - Diff-style application of approvals
+  - Honesty verifier as code, not hope
+
+BUILD
+  - Optimizer node
+  - Verifier that blocks invented skills/metrics
+
+PROVE
+  - Rejected suggestion does not appear in output
+  - Invented skill fails verify
+
+
+Phase 9 — FastAPI
+-----------------
+LEARN
+  - Routes, multipart upload, status codes
+  - Async vs sync for long graphs
+  - Background jobs vs streaming later
+
+BUILD
+  - POST /runs, GET /runs/{id}, POST /runs/{id}/decisions
+  - Download optimized resume
+
+PROVE
+  - API test with TestClient + mocked graph
+
+
+Phase 10 — Persistence
+----------------------
+LEARN
+  - App data vs graph checkpoint
+  - Object storage for binaries
+  - Version history
+
+BUILD
+  - Postgres tables + S3-compatible storage interface
+
+PROVE
+  - Create run, interrupt, restart process, resume same thread
+
+
+Phase 11 — UI contract
+----------------------
+LEARN
+  - What the React app needs from the API
+  - Partial updates of recommendations
+
+BUILD
+  - OpenAPI-aligned response models
+  - Example payloads in examples/
+
+PROVE
+  - Contract tests against sample JSON
+
+
+Where you are right now
+-----------------------
+You are at Phase 0.
+Next action: read docs/lessons/00-mental-model.txt
+Then do docs/exercises/00-draw-the-flow.txt
+Then answer in chat.

@@ -1,0 +1,178 @@
+LESSON 00 — MENTAL MODEL
+========================
+
+Goal of this lesson
+-------------------
+After this lesson you should be able to explain, without looking at code:
+  - what a "run" is
+  - what shared state is
+  - why we use several evaluators instead of one giant prompt
+  - why the human pause is not optional
+  - what LangGraph will do for us later (and what it will not do)
+
+
+1. The product as a story
+-------------------------
+Imagine you are a career coach with a team of specialists.
+
+  1. You receive a resume and a job posting.
+  2. You figure out the industry (fintech, healthcare, SaaS, ...)
+     and pull a short cheat sheet of that domain's language.
+  3. You hand the same materials to six specialists at once:
+       job-fit, technical skills, ATS, impact, domain, recruiter voice.
+  4. You sit with their notes, remove duplicates, and write a ranked
+     list of recommended changes.
+  5. You show that list to the candidate. They accept some lines,
+     reject others, edit a few.
+  6. Only then do you rewrite the resume — and only with approved lines.
+  7. Before you hand it back, you check you did not invent a skill.
+
+That story is the architecture.
+
+
+2. Shared state = one folder of forms
+-------------------------------------
+Every step reads and writes the same "folder."
+
+In code we will call it WorkflowState (or GraphState).
+It is not a chat log. It is structured data:
+
+  - original resume (immutable)
+  - structured resume fields
+  - job description (immutable)
+  - structured job fields
+  - domain label + domain context pack
+  - list of findings from each agent
+  - aggregated recommendations
+  - user decisions (accept / reject / edit)
+  - optimized resume draft
+  - scores and errors
+
+Why forms instead of free text?
+  Because later steps need to query them.
+  "Show me only rejected recommendations" is easy on a list of objects.
+  It is painful on a paragraph of prose.
+
+
+3. Why multiple agents, not one mega-prompt
+-------------------------------------------
+One huge prompt that "does everything" tends to:
+  - mix unrelated concerns
+  - invent soft skills to fill space
+  - forget ATS while focusing on impact
+  - be hard to test ("the whole blob looks okay")
+
+Six narrow agents:
+  - each has one job and one Pydantic output schema
+  - each can be tested with fixtures
+  - each can be swapped or weighted later
+  - they can run in parallel (faster, clearer)
+
+They do NOT debate each other in a chat room.
+The aggregator merges their structured outputs with rules.
+
+
+4. Domain enrichment (what it is / is not)
+------------------------------------------
+IS:
+  - "This is a mid-level backend role in B2B SaaS analytics."
+  - "In this domain, recruiters often look for ownership of APIs,
+     reliability, and SQL fluency."
+  - Vocabulary that helps agents judge the resume fairly.
+
+IS NOT:
+  - A second job description that invents "must know Kubernetes"
+    when the posting never said that.
+  - Permission to add skills the candidate does not have.
+
+Primary reference = the actual job description.
+Domain context = background lighting, not a new script.
+
+
+5. Human-in-the-loop (the pause)
+--------------------------------
+Without a pause, the system is an auto-rewriter.
+With a pause, the system is an advisor.
+
+After aggregation, the workflow MUST stop and return recommendations
+to the UI. No DOCX is generated yet.
+
+When the user submits decisions, the workflow resumes from the pause
+with those decisions attached. That resume may happen minutes or days
+later. That is why we will later need a checkpointer (saved state).
+
+
+6. Where LangGraph fits
+-----------------------
+LangGraph is a library for building stateful graphs of steps.
+
+Good fit for us because we need:
+  - parallel branches (six evaluators)
+  - a join (aggregator)
+  - an interrupt (human approval)
+  - a resume later (checkpoint)
+
+LangGraph is NOT:
+  - a replacement for Pydantic
+  - a replacement for FastAPI
+  - a replacement for honesty verification in code
+  - a reason to let agents freely chat until something happens
+
+We will write deterministic Python for scoring, merging, and verify.
+We will use LLMs inside nodes that need language understanding.
+
+
+7. Comparison to backend/ (v1)
+------------------------------
+v1 = linear pipeline:
+  normalize -> research -> parse -> gaps -> rewrite -> verify -> score -> write
+
+v1 rewrites automatically. No human approval step.
+v1 has one gap analysis, not six parallel specialists.
+v1 is a great prototype of I/O and honesty checks.
+
+v2 = evaluation platform with approval:
+  ingest -> domain -> parallel evaluate -> aggregate
+  -> WAIT FOR USER -> optimize approved only -> verify -> export
+
+We will reuse ideas (structured schemas, no invented skills),
+not the linear runner as the final architecture.
+
+
+8. Vocabulary check (say these out loud)
+----------------------------------------
+Node
+  One function in the graph. Example: "technical_skills_agent".
+
+Edge
+  The rule that says which node runs next.
+
+State
+  The shared folder of forms.
+
+Reducer
+  How to combine updates when several nodes write the same field
+  (important for parallel agents appending findings).
+
+Interrupt
+  A planned pause that returns control to the human.
+
+Checkpoint
+  A saved snapshot of state so we can resume later.
+
+Structured output
+  The LLM must return JSON that matches a Pydantic model.
+
+
+Lesson quiz (answer in chat)
+----------------------------
+Q1. Name one thing domain context must NOT do.
+Q2. Why is the original resume immutable?
+Q3. What happens if we skip the human pause?
+Q4. Name two things LangGraph helps with in THIS product.
+Q5. Name one thing that should stay deterministic (no LLM).
+
+Next
+----
+docs/concepts/01-workflow-vs-agent.txt
+docs/exercises/00-draw-the-flow.txt

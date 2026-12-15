@@ -1,0 +1,304 @@
+THE PIPELINE, STEP BY STEP
+==========================
+
+The runner
+----------
+The function run_pipeline lives in pipeline.py. It is the only place that
+knows the order of the steps.
+
+It does three things:
+
+  1. Create a folder named output/<run id>/.
+     The run id looks like 20261128T103015Z-ab12cd34.
+     The first part is the date and time in UTC.
+     The last part is random, so two runs in the same second do not collide.
+
+  2. For each pair in the stage list, call that function with the context.
+
+  3. After the function returns, save whichever forms that step is supposed
+     to leave on disk.
+
+The save map is:
+
+    after normalize_job       save job.json
+    after research_company    save company.json
+    after parse_resume        save resume_canonical.json
+    after analyze_gaps        save gaps.json and rewrite_plan.json
+    after rewrite_resume      save nothing yet
+    after verify              save nothing
+    after score_fit           save selection_report.json
+    after write_outputs       the step itself writes the final files
+
+rewrite_resume and verify are silent on disk on purpose. We do not want a
+tailored resume file to exist if the honesty check is about to reject it.
+
+
+Step 1. normalize_job
+---------------------
+File: stages/normalize_job.py
+
+What it is given
+    ctx.job_input, which is whatever the person passed as the job.
+    That can be three different things, and the code tells them apart:
+
+      If the text starts with http:// or https://, it is a link.
+      The program downloads the page, throws away scripts, styles, and
+      navigation, and keeps the visible words.
+
+      If the text is a path to a file that exists, it reads the file.
+
+      Otherwise it treats the text as the job description itself.
+      On the website, a pasted description takes this path.
+      On the command line, people usually pass a file path.
+
+What it asks the AI
+    "Here is the job text. Fill in title, company, location, seniority,
+    must-haves, nice-to-haves, keywords, and responsibilities.
+    Do not invent requirements that are not in the text."
+    The instruction file is prompts/normalize_job.md.
+    Only the first 50,000 characters are sent, so a huge page cannot
+    blow up the request.
+
+What it writes on the context
+    ctx.job, a JobSpec.
+    ctx.job_raw_text, the full text we extracted.
+
+How the id is chosen
+    If the source was a link, the id is the link itself.
+    Otherwise the id is "jd-" plus the first 16 characters of a SHA-256
+    hash of the text. A hash is a fingerprint: the same text always gives
+    the same fingerprint, and a small edit gives a different one.
+    We do not try to understand Greenhouse job numbers. The link or the
+    fingerprint is enough for this version.
+
+What can go wrong
+    The link does not load, or the AI returns JSON that does not match
+    the form. The run stops.
+
+
+Step 2. research_company
+------------------------
+File: stages/research_company.py
+
+What it needs first
+    ctx.job. If step 1 did not run, this step stops with a clear error.
+
+Branch A, research was skipped
+    The person passed --skip-research or checked the box.
+    We store a company note that says research was skipped.
+    We do not search and we do not call the AI.
+
+Branch B, there is no Tavily key
+    We still call the AI, but we tell it the only evidence is the job
+    posting. We ask it not to invent specific company facts.
+    A message is printed to the terminal so a developer can see why
+    there are no links.
+
+Branch C, there is a Tavily key
+    We run three searches:
+      "<company> company about products engineering"
+      "<company> <title> hiring what they look for"
+      "<company> engineering blog tech stack culture"
+    Each search asks for up to 4 results.
+    We drop duplicate links.
+    We keep at most 12 results, and we cut each snippet to 1,200 characters
+    so the prompt stays a reasonable size.
+    Then we ask the AI to summarize, using prompts/research.md.
+    The prompt says: do not claim that any particular resume was hired.
+
+After the AI answers
+    If it forgot to include sources, but we did have search hits, we copy
+    up to 8 of those hits into the sources list ourselves. Each source has
+    a url, a short snippet, and a date if the search engine provided one.
+
+What it writes
+    ctx.company
+
+
+Step 3. parse_resume
+--------------------
+File: stages/parse_resume.py
+
+What it is given
+    The path to the resume file.
+
+What it does before the AI
+    It reads the file into one string.
+      .txt, .md, and .markdown are read as text.
+      .docx is a Word file. We pull the paragraph text out.
+      .pdf is read page by page. If every page has no text, we stop and
+      explain that the PDF is probably a scan. We do not try to OCR it.
+
+What it asks the AI
+    Split that string into contact details, a summary, roles, bullets,
+    education, skills, and achievements.
+    Give every role an id like exp1, and every bullet an id like exp1-b1.
+    Skills must be skills that actually appear.
+    Do not invent employers, dates, or numbers.
+    The instruction file is prompts/parse_resume.md.
+    Again, only the first 50,000 characters are sent.
+
+What it does after the AI
+    It overwrites raw_text with the string we read from the file.
+    We do this because we want the saved resume to contain the original
+    words even if the model left raw_text blank.
+
+What it writes
+    ctx.resume and ctx.resume_raw_text
+
+
+Step 4. analyze_gaps
+--------------------
+File: stages/analyze_gaps.py
+
+What it needs
+    ctx.job and ctx.resume. Company notes are included if we have them.
+    If research was skipped, the company form is just the short skip note.
+
+What it asks the AI
+    Compare the three forms.
+    Return two things in one JSON object:
+      gaps: strong matches, soft matches, missing criticals, missing
+            nice-to-haves, and three ratings between 0 and 1
+      rewrite_plan: changes we are allowed to make, each tied to bullet
+                    ids, plus a forbidden list
+    The instruction file is prompts/analyze_gaps.md.
+    The original resume's raw_text is left out of this prompt to save
+    space. The structured bullets are what the model should use.
+
+What the code adds after the AI
+    The AI's forbidden list is not trusted to be complete.
+    We walk every must-have, nice-to-have, and domain keyword.
+    We lowercase and collapse spaces.
+    If that phrase is not already one of the person's skills or nicknames,
+    and it is not a substring of an allowed skill or vice versa, we append
+    it to forbidden.
+    We keep the first copy of each phrase and drop later duplicates.
+
+Why the extra pass exists
+    The rewrite step is told "do not use anything in forbidden."
+    If the AI forgot to forbid Kafka, the code still puts Kafka on the
+    list when Kafka was in the job and not on the resume. The verify step
+    later scans the rewritten text for those forbidden phrases.
+
+What it writes
+    ctx.gaps and ctx.rewrite_plan
+
+
+Step 5. rewrite_resume
+----------------------
+File: stages/rewrite_resume.py
+
+What it needs
+    The job, the company notes, the gaps, the rewrite plan, and the
+    structured resume.
+
+What it asks the AI
+    Write a full resume in markdown.
+    You may reorder, rephrase, and emphasize.
+    You may not add tools, numbers, employers, or leadership claims that
+    are not already evidenced.
+    You may not use anything on the forbidden list.
+    Also return the list of skills you used, and a map from each changed
+    part back to original bullet ids.
+    The instruction file is prompts/rewrite.md.
+    This call uses temperature 0.3, a little variety in wording, but not
+    a wild rewrite. Other calls use the default 0.2, and the verifier
+    uses 0.0.
+
+What it writes
+    ctx.tailored
+    Nothing is saved to disk yet.
+
+
+Step 6. verify
+--------------
+File: stages/verify.py
+
+What it needs
+    The original resume and the tailored resume. The rewrite plan is used
+    for the forbidden list. If the plan is missing, the forbidden list is
+    treated as empty, but the skill-subset check still runs.
+
+What it checks
+    The full story is in sequence.txt, story 6.
+    Short version: skills_used must be original skills or nicknames,
+    forbidden phrases must not show up as new skills in the markdown,
+    and every evidence id must exist on the original resume.
+
+What it writes
+    Nothing, when the check passes.
+    When the check fails, it raises VerifyError and the runner stops.
+    The website turns that into status 422.
+    The terminal turns that into exit code 1.
+    You will still have job.json, company.json, resume_canonical.json,
+    gaps.json, and rewrite_plan.json from the earlier steps. You will
+    not have tailored_resume.md.
+
+
+Step 7. score_fit
+-----------------
+File: stages/score_fit.py
+
+What it needs
+    ctx.gaps. It also looks at the job and the resume when they are
+    present, to count nice-to-haves.
+
+What it does
+    It does not call the AI.
+    It computes five weighted factors, subtracts penalties, and stores a
+    SelectionReport. The arithmetic is written out in scoring.txt.
+
+What it writes
+    ctx.report
+    The runner then saves selection_report.json.
+
+
+Step 8. write_outputs
+---------------------
+File: stages/write_outputs.py
+
+What it needs
+    ctx.tailored and ctx.report. If either is missing, it stops.
+    That situation means an earlier step failed or was skipped, which
+    should not happen on the normal path.
+
+What it writes, always
+    tailored_resume.md
+        the rewritten resume
+    selection_report.md
+        a readable version of the score, the factor list, the learning
+        suggestions, the risk flags, and up to 10 research links
+    selection_report.json
+        the same report as data (also written by the runner)
+    tailored_resume.json
+        the tailored form, including the evidence map
+    run_meta.json
+        a small index: run id, job id, resume path, where the markdown
+        went, the percentage, and the scorer version
+
+What it writes only if the format is docx
+    tailored_resume.docx
+    The Word file is a simple conversion: heading lines become headings,
+    lines that start with "- " or "* " become bullets, and other lines
+    become paragraphs. It is readable, not a designed template.
+    The markdown file is still written too.
+
+
+The folder you should look at after a successful run
+-----------------------------------------------------
+    output/<run id>/
+      job.json
+      company.json
+      resume_canonical.json
+      gaps.json
+      rewrite_plan.json
+      selection_report.json
+      selection_report.md
+      tailored_resume.json
+      tailored_resume.md
+      tailored_resume.docx     only when format is docx
+      run_meta.json
+
+If you are debugging, open the JSON files in order. The first one that
+looks wrong is the step to read.

@@ -144,12 +144,13 @@ def get_selection_report(run_id: str) -> FileResponse:
 
 
 def _mount_frontend() -> None:
-    """Serve the Vite build when present (Docker single-container / production)."""
-    candidates = [
-        Path("/app/frontend/dist"),
-        Path(__file__).resolve().parents[2] / "frontend" / "dist",
-        Path("frontend/dist"),
-    ]
+    """Serve a local Vite build when running the API from a source checkout."""
+    here = Path(__file__).resolve()
+    # backend/src/resume_updater/api.py -> repo root is parents[3]
+    repo_root = here.parents[3] if len(here.parents) > 3 else None
+    candidates = []
+    if repo_root is not None:
+        candidates.append(repo_root / "frontend" / "dist")
     for dist in candidates:
         if dist.is_dir() and (dist / "index.html").exists():
             app.mount("/", StaticFiles(directory=str(dist), html=True), name="frontend")

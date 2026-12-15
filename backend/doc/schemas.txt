@@ -1,0 +1,422 @@
+SCHEMA DICTIONARY
+==================
+
+A schema is a form. This file lists every blank on every form that the
+stages share. The code lives in backend/src/resume_updater/schemas/.
+
+When a type is written list[str], it means "a list of pieces of text."
+When a type is written float, it means "a decimal number."
+When a default is empty, a missing value becomes that empty value instead
+of crashing, unless the field is required. The required ones are called
+out below.
+
+
+JobSpec
+-------
+File: schemas/job.py
+Filled by: normalize_job
+Saved as: job.json
+
+  id
+      Text. Either the job link, or "jd-" plus 16 hex characters.
+      This is not a database key. It is a label for this posting.
+
+  title
+      The role title, such as "Senior Backend Engineer".
+      Empty string if the posting never said.
+
+  company
+      The employer name. Empty string if unknown.
+
+  location
+      Whatever the posting said, including "Remote".
+
+  seniority
+      A short guess such as junior, mid, senior, staff, principal, lead,
+      or intern. The AI infers this from the title and the text.
+
+  must_haves
+      A list of requirements the posting treats as required.
+      Example: ["Python", "SQL", "PostgreSQL", "AWS", "CI/CD"]
+
+  nice_to_haves
+      A list of preferred or bonus qualifications.
+      Example: ["Kafka"]
+
+  domain_keywords
+      Industry and technical words useful for matching, such as
+      "analytics" or "B2B". These are also considered when the gap step
+      builds the forbidden list.
+
+  responsibilities
+      A list of duty sentences from the posting.
+
+  raw_text
+      The full job text after download or file read, before we trimmed
+      it for the AI. This can be long.
+
+  source
+      How we got the text.
+        "url"    we downloaded a link
+        "file"   we read a file from disk
+        "pasted" the user gave us the text directly
+
+
+SourceRef
+---------
+File: schemas/company.py
+A single citation.
+
+  url
+      The page address. Required in the sense that the form has the field.
+      It should be a real link when it came from search.
+
+  snippet
+      A short quote or summary of what that page said. May be empty.
+
+  date
+      A date string from the search result, or empty (None in Python)
+      when we do not have one.
+
+
+CompanyIntel
+------------
+File: schemas/company.py
+Filled by: research_company
+Saved as: company.json
+
+  company_summary
+      A short paragraph. If research was skipped, this literally says
+      that research was skipped.
+
+  products
+      A list of product names grounded in the sources or the job text.
+
+  culture_signals
+      Short notes about how the company describes itself. Only what the
+      sources support.
+
+  hiring_themes
+      What this kind of role seems to value, such as "reliable backends".
+      These are patterns, not proof that a specific resume was hired.
+
+  tech_stack_hints
+      Technologies the sources suggest the company uses.
+
+  sources
+      A list of SourceRef. Empty when research was skipped or when there
+      was nothing to cite.
+
+
+ContactInfo
+-----------
+File: schemas/resume.py
+
+  name, email, phone, location
+      Text fields. Any of them may be empty if the resume did not include
+      them.
+
+  links
+      A list of URLs, such as a GitHub profile.
+
+
+EducationItem
+-------------
+  institution
+      School name.
+
+  degree
+      Degree name.
+
+  year
+      A year or a range, stored as text, not as a date object.
+      We keep it as text because resumes write dates in many shapes.
+
+
+ExperienceBullet
+----------------
+  id
+      Required. Text such as "exp1-b1".
+      The verify step treats these ids as the only legal citations.
+
+  text
+      The bullet as it appeared, including any numbers.
+      The rewrite is not allowed to change a number that was not here.
+
+
+ExperienceRole
+--------------
+  id
+      Required. Text such as "exp1".
+
+  company, title, start, end
+      Text. Empty if the resume did not say.
+
+  bullets
+      A list of ExperienceBullet.
+
+
+ResumeCanonical
+---------------
+File: schemas/resume.py
+Filled by: parse_resume
+Saved as: resume_canonical.json
+This is the ground truth. Later steps may quote it. They may not silently
+replace it.
+
+  contact
+      One ContactInfo.
+
+  summary
+      The original summary paragraph.
+
+  experience
+      A list of ExperienceRole, in the order the parser produced.
+
+  education
+      A list of EducationItem.
+
+  skills
+      The closed skill list. Atomic names that appear in the resume,
+      such as "Python" or "PostgreSQL".
+      If a skill is not in this list and not in the alias map, the
+      rewritten resume is not allowed to claim it.
+
+  achievements
+      Extra quantified lines that were not already inside a role.
+      May be empty.
+
+  skill_aliases
+      A dictionary. The key is a nickname, the value is the canonical
+      skill. Example: "JS" -> "JavaScript".
+      The parser is told to add an alias only when it is an obvious short
+      form of a skill that is actually listed.
+
+  raw_text
+      The full extracted resume text. The parse step sets this after the
+      AI returns, so it matches the file.
+
+
+TailoredResume
+--------------
+File: schemas/resume.py
+Filled by: rewrite_resume
+Saved as: tailored_resume.json, and the markdown also as tailored_resume.md
+This file is only saved if verify passes and write_outputs runs.
+
+  markdown
+      The full rewritten resume. Headings start with #.
+
+  skills_used
+      The skills the rewrite claims to have used.
+      verify checks each of these against the original skills and aliases.
+
+  evidence_map
+      A dictionary. The key is a label the rewrite made up for a section
+      or a bullet, such as "api". The value is a list of original bullet
+      ids, such as ["exp1-b1"].
+      Every id in those lists must exist on the original resume.
+
+  summary
+      A short note about what the rewrite changed.
+      This is not the professional summary inside the resume. That text
+      lives inside markdown.
+
+
+MatchItem
+---------
+File: schemas/gaps.py
+One row in the match lists.
+
+  requirement
+      The job requirement this row is about, as text.
+
+  evidence_ids
+      Bullet or role ids that support the row. May be empty if the model
+      was sloppy. The score does not re-check these ids. verify checks
+      ids on the tailored resume, not on every match row.
+
+  notes
+      Optional explanation.
+
+  strength
+      Text, normally "strong", "soft", or "thin".
+      "thin" does not remove the match, but the scorer adds a small
+      penalty if any row is thin.
+
+
+GapReport
+---------
+File: schemas/gaps.py
+Filled by: analyze_gaps
+Saved as: gaps.json
+
+  strong_matches
+      Requirements with clear evidence. A list of MatchItem.
+
+  soft_matches
+      Requirements with only adjacent or partial evidence.
+      A list of MatchItem.
+      The scorer counts each soft match as half of a strong match.
+
+  missing_critical
+      Requirements that look required and have no honest evidence.
+      A list of strings, not MatchItem.
+      Each one becomes a high-priority learning suggestion and also
+      subtracts points.
+
+  missing_nice
+      Preferred skills with no evidence. A list of strings.
+      Each one becomes a medium-priority learning suggestion.
+
+  evidence_map
+      Requirement text to a list of bullet ids.
+      This is the gap step's map. The tailored resume has its own
+      evidence_map. They are related ideas with the same field name.
+      Do not assume they are the same object.
+
+  seniority_fit
+      A number from 0 to 1. 1 means the years and level line up.
+      The AI estimates this. The scorer uses it as 15 percent of the score.
+      Default 0.5 if the model omits it.
+
+  domain_alignment
+      A number from 0 to 1. How close the person's domain is to the
+      company and the job. Also 15 percent of the score. Default 0.5.
+
+  keyword_overlap
+      A number from 0 to 1. How much of the job's language the person
+      can honestly echo. 10 percent of the score. Default 0.
+
+
+AllowedChange
+-------------
+  description
+      What the rewrite is allowed to do, in a sentence.
+
+  evidence_ids
+      The original bullets that justify that change.
+
+  target_section
+      Where the change belongs. Defaults to "experience".
+
+
+RewritePlan
+-----------
+File: schemas/gaps.py
+Filled by: analyze_gaps, then extended by the code that adds forbidden skills
+Saved as: rewrite_plan.json
+
+  allowed_changes
+      A list of AllowedChange.
+
+  forbidden
+      Skills and claims that must not appear in the rewrite.
+      The AI proposes some. The stage then appends job skills that are
+      not on the resume.
+
+  tone_notes
+      Free-text guidance, such as "keep the tone direct."
+
+  emphasis_keywords
+      Job words the person can support with real evidence.
+      These are hints for wording, not permission to add new skills.
+
+
+FactorScore
+-----------
+File: schemas/report.py
+One line of the score breakdown.
+
+  name
+      One of: critical_must_have, nice_to_have, seniority_fit,
+      domain_alignment, keyword_overlap.
+
+  weight
+      The fraction of the score this line is worth.
+      Example: 0.45 means 45 percent.
+
+  raw
+      The 0-to-1 coverage for this line, before the weight.
+
+  weighted
+      weight times raw, rounded to 4 decimal places.
+
+  notes
+      A short English explanation stored with the number.
+
+
+SkillImprovement
+----------------
+  skill
+      The missing skill name.
+
+  priority
+      "high" for a missing must-have, "medium" for a missing nice-to-have.
+
+  reason
+      Why it is on the list.
+
+  impact_on_score
+      A sentence about which factor would move if the person later
+      gained this skill for real.
+      This text must not be copied onto the resume as if they already
+      have the skill.
+
+
+SelectionReport
+---------------
+File: schemas/report.py
+Filled by: score_fit
+Saved as: selection_report.json and selection_report.md
+
+  confidence_pct
+      A number from 0 to 100, rounded to one decimal place.
+      Example: 72.5
+      This is the worksheet result, not a probability from a hiring model.
+
+  scorer_version
+      The text "v1" today. If the formula changes, this string should
+      change too, so old reports stay interpretable.
+
+  factors
+      A list of five FactorScore rows.
+
+  skill_improvements
+      A list of SkillImprovement.
+
+  risk_flags
+      Short warnings. One about missing critical skills (up to eight
+      names), and one if any match was marked thin.
+
+  summary
+      A paragraph that states the percentage, names the scorer version,
+      and says the number is a heuristic, not a guarantee.
+
+
+Forms that are not part of the shared folder
+---------------------------------------------
+These exist so one AI call has a shape. They are described here so you
+are not surprised when you see them in a stage file.
+
+  _JobExtract
+      Same blanks as JobSpec except id, raw_text, and source.
+      The stage fills those three itself.
+
+  _GapBundle
+      Two blanks: gaps (a GapReport) and rewrite_plan (a RewritePlan).
+      One AI call returns both, so we do not pay for two round trips.
+
+  VerificationResult
+      ok (true or false), invented_skills (a list of strings), notes.
+      The verify step still makes the final decision in code.
+
+  RunResponse
+      The website's reply. It repeats the percentage, the markdown, and
+      dictionary copies of the job, company, gaps, and report.
+
+  SearchHit
+      One search result before it becomes a SourceRef.
+
+  Settings
+      The environment. See configuration.txt.

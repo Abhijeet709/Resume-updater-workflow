@@ -1,0 +1,46 @@
+EXERCISE 00 — DRAW THE FLOW (NO CODE)
+=====================================
+
+Time: 15–25 minutes
+Tools: paper, notepad, or a text file
+Submit: paste your answers in chat
+
+
+Part A — Storyboard (required)
+------------------------------
+Write the workflow as 8–12 numbered steps in YOUR OWN WORDS.
+Do not copy the lesson. Pretend you are explaining to a friend.
+
+
+Part B — Data on the table (required)
+-------------------------------------
+List at least 6 pieces of data that must live in shared state.
+For each, say whether it is:
+  immutable after creation, or
+  updated by later steps
+
+
+Part C — Failure cases (required)
+---------------------------------
+Answer briefly:
+
+1. The ATS agent says "add Kubernetes" but Kubernetes is not in the job
+   and not on the resume. What should happen?
+
+2. The user rejects a recommendation to quantify a bullet. What should
+   the optimizer do?
+
+3. Two agents recommend rewriting the same bullet differently. Who
+   decides, and when?
+
+
+Part D — Optional stretch
+-------------------------
+Sketch (ASCII is fine) where the human pause sits relative to
+parallel agents and the optimizer.
+
+
+Done?
+-----
+Paste A–C in chat. I will correct misunderstandings, then we start
+Phase 1 (Pydantic models + first real code in src/).

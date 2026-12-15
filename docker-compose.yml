@@ -2,13 +2,13 @@ services:
   api:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: Dockerfile.backend
     ports:
       - "8000:8000"
     env_file:
-      - .env
+      - backend/.env
     environment:
-      # Reach Ollama on the host machine when using local models
+      # Reach Ollama on the host when using local models
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
     volumes:
       - resume_output:/app/output
@@ -24,7 +24,7 @@ services:
   frontend:
     build:
       context: .
-      dockerfile: frontend/Dockerfile
+      dockerfile: Dockerfile.frontend
     ports:
       - "5173:80"
     depends_on:

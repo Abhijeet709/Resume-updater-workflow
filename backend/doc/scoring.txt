@@ -1,0 +1,175 @@
+HOW THE PERCENTAGE IS CALCULATED
+==================================
+
+Where the code is
+-----------------
+The math is in stages/score_fit.py.
+The constants are in scoring/weights.py.
+The version name is the text "v1", stored as SCORER_VERSION.
+
+The score step does not ask the AI for a percentage. The AI already wrote
+a gap worksheet. This step only does arithmetic on that worksheet.
+
+
+The five ingredients
+--------------------
+Each ingredient is a number from 0 to 1. We multiply it by a weight, add
+the five products, and treat that sum as a fraction of 100 points.
+
+    ingredient              weight     meaning
+    ---------------------   ------     ---------------------------------
+    critical_must_have       0.45      how many required items we can
+                                       support with real evidence
+    nice_to_have             0.15      how many bonus items show up
+    seniority_fit            0.15      the 0-to-1 level rating from the
+                                       gap worksheet
+    domain_alignment         0.15      the 0-to-1 domain rating
+    keyword_overlap          0.10      the 0-to-1 honest keyword rating
+
+45 + 15 + 15 + 15 + 10 = 100. The weights are fractions, so they are
+written 0.45 and so on.
+
+If any raw number is below 0 or above 1, we pull it back into that range.
+That is called clamping. It protects us if a model returns 1.2.
+
+
+Ingredient 1, must-have coverage
+--------------------------------
+Count three lists on the gap worksheet:
+
+    S = how many strong matches
+    F = how many soft matches     (F for "fuzzy / soft")
+    M = how many missing critical items
+
+Start with a denominator:
+
+    must_total = S + F + M
+
+If the job form has a must_haves list, and that list is longer than
+must_total, use the longer number. We do this so a worksheet that forgot
+to mention a required item cannot pretend the coverage is complete.
+
+The numerator treats a soft match as half a hit:
+
+    covered = S + (0.5 * F)
+    critical_raw = covered / must_total
+
+If must_total is 0, we do not divide by zero. We use 0.5, a neutral
+"we could not tell" value.
+
+Worked example
+    The job requires 4 things.
+    The worksheet has 3 strong matches and 1 soft match, and nothing
+    missing.
+    covered = 3 + 0.5 = 3.5
+    critical_raw = 3.5 / 4 = 0.875
+    This ingredient contributes 0.45 * 0.875 = 0.39375 of the final
+    fraction, which is 39.375 points before penalties.
+
+
+Ingredient 2, nice-to-have coverage
+-----------------------------------
+If the job lists nice-to-haves, we count how many of those phrases are
+either:
+
+  - found inside the person's skill list when both are lowercased, or
+  - found inside the text of a strong or soft match requirement
+
+    nice_raw = hits / number of nice-to-haves
+
+If the job did not list any nice-to-haves:
+
+  - and the worksheet's missing_nice list is empty, nice_raw = 0.5
+  - otherwise nice_raw = 1 / (1 + how many are missing), then clamped
+
+So a job with two bonus skills, neither of which the person has, gives
+nice_raw = 0. That ingredient contributes 0 points. It does not, by
+itself, subtract extra penalty points. Penalties are only for missing
+criticals and for thin evidence.
+
+
+Ingredients 3, 4, and 5
+-----------------------
+These are copied from the gap worksheet and clamped:
+
+    seniority_raw = seniority_fit
+    domain_raw    = domain_alignment
+    keyword_raw   = keyword_overlap
+
+The gap step is responsible for making those honest. The score step does
+not re-read the resume to recompute them.
+
+
+Putting the base score together
+-------------------------------
+    base = (0.45 * critical_raw
+          + 0.15 * nice_raw
+          + 0.15 * seniority_raw
+          + 0.15 * domain_raw
+          + 0.10 * keyword_raw) * 100
+
+The report stores each line as a FactorScore:
+  the name, the weight, the raw 0-to-1 number, the weighted product
+  rounded to 4 decimals, and a short note.
+
+
+Penalties
+---------
+Penalties are subtracted after the base is in "points out of 100."
+
+    For every missing critical skill: subtract 5 points.
+    That part cannot subtract more than 25 points total,
+    even if there are more than 5 missing criticals.
+    (5 * 5 = 25, so the sixth missing critical does not add another 5.)
+
+    If any strong or soft match has strength "thin":
+    subtract 3 points, once, not once per thin row.
+
+The 3-point thin penalty is outside the 25-point cap.
+The largest penalty is therefore 28 points.
+
+    confidence = base - penalty
+
+Then we clamp that into 0 to 100, and round to one decimal place for
+the number the person sees.
+
+
+Risk flags and learning suggestions
+-----------------------------------
+These do not change the arithmetic. They explain it.
+
+Risk flags
+    If anything is in missing_critical, one sentence lists up to 8 of
+    those names.
+    If any match is thin, one sentence says how many rows were thin.
+
+Learning suggestions
+    Every missing critical becomes a suggestion with priority "high".
+    Every missing nice-to-have becomes a suggestion with priority "medium".
+    The reason text says there was no honest evidence.
+    The impact text says which part of the score would move if the person
+    actually learned the skill later.
+
+A suggestion is advice beside the resume. The rewrite step is not given
+permission to paste those skills into the resume.
+
+
+What the number is, and what it is not
+---------------------------------------
+It is a weighted coverage worksheet, version v1.
+
+It is not:
+  - the probability that a recruiter will call
+  - a model of a specific company's hiring bar
+  - something that goes up just because the sentences got smoother
+
+The summary paragraph stored on the report says the same thing, so the
+person reading selection_report.md sees the caveat next to the number.
+
+
+If you change the formula later
+-------------------------------
+Change the constants in scoring/weights.py and the matching code in
+score_fit.py together. Change the version string from "v1" to something
+new. Old JSON reports keep the version they were written with, so you can
+still tell which formula produced them.

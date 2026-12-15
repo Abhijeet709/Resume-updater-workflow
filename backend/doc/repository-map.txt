@@ -1,0 +1,226 @@
+FILE MAP
+========
+
+Use this when you know the behavior you want to change, but not the file.
+All paths below are relative to the backend folder unless they say
+"repository root."
+
+
+The package
+-----------
+src/resume_updater/__init__.py
+    Declares the package and the version string 0.1.0.
+    The terminal command "resume-updater version" prints this.
+
+src/resume_updater/cli.py
+    The terminal door. Commands: version, run.
+    Builds a PipelineContext and calls the runner.
+    Turns any exception into exit code 1.
+
+src/resume_updater/api.py
+    The website's door.
+    Defines the FastAPI app, the health check, POST /api/run,
+    the two download routes, and the RunResponse form.
+    Also tries to serve a built frontend if frontend/dist exists.
+
+src/resume_updater/api_server.py
+    A small starter that runs Uvicorn on 127.0.0.1 port 8000.
+    This is what the resume-updater-api command calls.
+
+src/resume_updater/config.py
+    The Settings form and the helpers has_openai_key, has_tavily_key,
+    resolve_llm_provider, and default_model_for_provider.
+    Also clear_settings_cache, which tests use.
+
+src/resume_updater/pipeline.py
+    PipelineContext, the runner, and the table that decides which JSON
+    file is written after which step.
+
+
+The forms
+---------
+src/resume_updater/schemas/job.py
+    JobSpec.
+
+src/resume_updater/schemas/company.py
+    CompanyIntel and SourceRef.
+
+src/resume_updater/schemas/resume.py
+    ContactInfo, EducationItem, ExperienceBullet, ExperienceRole,
+    ResumeCanonical, TailoredResume.
+
+src/resume_updater/schemas/gaps.py
+    MatchItem, GapReport, AllowedChange, RewritePlan.
+
+src/resume_updater/schemas/report.py
+    FactorScore, SkillImprovement, SelectionReport.
+
+src/resume_updater/schemas/__init__.py
+    Re-exports the public forms so other files can import them from
+    resume_updater.schemas instead of remembering each filename.
+
+
+The steps
+---------
+src/resume_updater/stages/__init__.py
+    The ordered list DEFAULT_STAGES. This is the edit you make when you
+    insert a new step. It does no work itself.
+
+src/resume_updater/stages/normalize_job.py
+    Step 1. Fills ctx.job. Contains the private form _JobExtract.
+
+src/resume_updater/stages/research_company.py
+    Step 2. Fills ctx.company. Contains the skip, no-key, and search
+    branches.
+
+src/resume_updater/stages/parse_resume.py
+    Step 3. Fills ctx.resume.
+
+src/resume_updater/stages/analyze_gaps.py
+    Step 4. Fills ctx.gaps and ctx.rewrite_plan.
+    Contains the private form _GapBundle and the code that adds missing
+    job skills to the forbidden list.
+
+src/resume_updater/stages/rewrite_resume.py
+    Step 5. Fills ctx.tailored.
+
+src/resume_updater/stages/verify.py
+    Step 6. Raises VerifyError or returns quietly.
+    Contains VerificationResult.
+
+src/resume_updater/stages/score_fit.py
+    Step 7. Fills ctx.report using the formula, not the AI.
+
+src/resume_updater/stages/write_outputs.py
+    Step 8. Writes the markdown resume, the optional Word file, the
+    human-readable report, and run_meta.json.
+
+
+Adapters, prompts, and scoring
+------------------------------
+src/resume_updater/adapters/llm.py
+    OpenAI or Ollama. chat_json and chat_text.
+
+src/resume_updater/adapters/search.py
+    Tavily, or an empty list when there is no key. SearchHit.
+
+src/resume_updater/adapters/resume_io.py
+    Read resume files, write markdown and Word, load job text from a
+    link, a file, or a pasted string.
+
+src/resume_updater/adapters/__init__.py
+    Empty on purpose. It marks the folder as a package.
+
+src/resume_updater/prompts/normalize_job.md
+src/resume_updater/prompts/research.md
+src/resume_updater/prompts/parse_resume.md
+src/resume_updater/prompts/analyze_gaps.md
+src/resume_updater/prompts/rewrite.md
+src/resume_updater/prompts/verify.md
+    Instruction sheets sent to the AI as the system message.
+    Edit these to change tone or extraction rules.
+    Do not expect a prompt edit to disable the code in verify.py.
+
+src/resume_updater/prompts/__init__.py
+    load_prompt, which finds those files both in a source checkout and
+    in an installed package.
+
+src/resume_updater/scoring/weights.py
+    SCORER_VERSION, the five weights, and the penalty constants.
+
+src/resume_updater/scoring/__init__.py
+    Re-exports the version and the weights dictionary.
+
+
+Project files next to the package
+---------------------------------
+pyproject.toml
+    The project's name, the Python version requirement, the libraries we
+    depend on, the two command names, and the pytest settings.
+
+.env.example
+    A template. Copy it to .env. Do not put real secrets in the example.
+
+README.md
+    How to install and start the backend on your machine.
+
+examples/sample_job.md
+examples/sample_resume.md
+    A fake job and a fake resume you can run without hunting for files.
+
+tests/test_schemas.py
+tests/test_verify.py
+tests/test_score_fit.py
+tests/test_pipeline_mocked.py
+tests/test_resume_io.py
+tests/test_ollama_fallback.py
+tests/test_api.py
+tests/fixtures/sample_job.md
+tests/fixtures/sample_resume.md
+    The automated checks. fixtures holds the tiny files the pipeline test
+    reads. See extending.txt for what each test is proving.
+
+doc/
+    These notes.
+
+
+Outside the backend folder (repository root)
+--------------------------------------------
+frontend/
+    The web page. The only backend address it needs is POST /api/run.
+    nginx.conf in that folder is used by the Docker image to forward
+    /api to the API container.
+
+Dockerfile.backend
+    Builds the API image. Copies pyproject.toml, README.md, and src.
+    Does not copy tests or the .env file.
+
+Dockerfile.frontend
+    Builds the web page, then serves it with nginx.
+
+docker-compose.yml
+    Starts both containers, publishes port 8000 for the API and port 5173
+    for the page, loads backend/.env, and points Ollama at the host.
+
+README.md at the repository root
+    The short setup guide for the whole project.
+
+
+A walk from a click to a file
+-----------------------------
+When you are tracing one request, this is the order of files.
+
+    cli.py  or  api.py
+        pipeline.py                         creates the run folder
+        stages/normalize_job.py
+            adapters/resume_io.py          load the job text
+            adapters/llm.py                 ask the AI
+            prompts/normalize_job.md
+            schemas/job.py                  the form that comes back
+        stages/research_company.py
+            config.py                       do we have a Tavily key?
+            adapters/search.py              maybe
+            adapters/llm.py
+            prompts/research.md
+            schemas/company.py
+        stages/parse_resume.py
+            adapters/resume_io.py          read the resume file
+            adapters/llm.py
+            prompts/parse_resume.md
+            schemas/resume.py
+        stages/analyze_gaps.py
+            adapters/llm.py
+            prompts/analyze_gaps.md
+            schemas/gaps.py
+        stages/rewrite_resume.py
+            adapters/llm.py
+            prompts/rewrite.md
+            schemas/resume.py               TailoredResume
+        stages/verify.py
+            adapters/llm.py                 a second opinion only
+            prompts/verify.md
+        stages/score_fit.py
+            scoring/weights.py              no AI
+            schemas/report.py
+        stages/write_outputs.py
+            adapters/resume_io.py          write md and maybe docx

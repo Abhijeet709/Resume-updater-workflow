@@ -1,0 +1,14 @@
+LESSON 01 — PYDANTIC DOMAIN MODELS
+=================================
+
+Status: LOCKED until you finish Exercise 00 and we review it in chat.
+
+When unlocked, we will:
+  1. Learn BaseModel, Field, Literal, nested models, validation errors
+  2. Design the core schemas for this product together
+  3. Write them under src/resume_platform/models/
+  4. Write tests that reject bad data
+  5. Hand-author one Recommendation as JSON (Exercise 01)
+
+Do not peek at backend/schemas and copy them blindly.
+v2 needs different models (findings, recommendations, approvals).

@@ -1,0 +1,204 @@
+ARCHITECTURE
+============
+
+What this program is trying to do
+---------------------------------
+A person has one real resume and one job they want to apply to. The job
+might be a link, or a block of text they paste. The program should:
+
+  - read the job and pull out the title, the company, the must-haves, and
+    the nice-to-haves
+  - look up public information about the company when it can
+  - read the resume, including Word and PDF files
+  - rewrite the wording so the true overlap with the job is easier to see
+  - refuse to invent skills, tools, employers, or numbers
+  - give a percentage that shows how the resume covers the job, plus a list
+    of skills the person would need to learn for real, off the resume
+
+It is a helper for honest tailoring. It is not a tool for stuffing a resume
+with keywords the person has never used.
+
+
+Who talks to whom
+-----------------
+There are two ways to start a run. Both end up in the same pipeline.
+
+    Person
+      |
+      +-- types a command in the terminal (cli.py)
+      |
+      +-- uses the website (frontend folder)
+                |
+                +-- website sends the form to the API (api.py)
+                          |
+                          +-- both call run_pipeline
+                                    |
+                    +---------------+----------------+
+                    |               |                |
+                 AI service     web search       files on disk
+              (OpenAI or       (Tavily, only     (the output
+               Ollama)          if we have a      folder for
+                                key)              this run)
+
+The website is not part of the Python package. Think of it as a receptionist.
+The pipeline is the office that does the work.
+
+
+Why the code is in many small folders
+-------------------------------------
+If everything lived in one file, a change to "how we talk to OpenAI" would
+risk breaking "how we score a resume." The folders are walls.
+
+    backend/src/resume_updater/
+      cli.py            the terminal commands
+      api.py            the website's network door
+      api_server.py     the small script that turns the door on
+      config.py         reads the .env settings
+      pipeline.py       the folder of papers, and the person who walks
+                        the eight steps in order
+      schemas/          the blank forms
+      stages/           the eight steps, one file each
+      adapters/         phone calls to AI, search, and files
+      prompts/          instruction sheets for the AI
+      scoring/          the numbers in the score formula
+
+A rule of thumb for where new code goes:
+
+  The terminal and the website may start a run.
+  They should not know how to call OpenAI themselves.
+
+  A stage may fill in forms and ask an adapter for help.
+  A stage should not import another stage.
+  Step 4 must not call step 5. The runner calls them in order.
+
+  An adapter may know about OpenAI, Ollama, Tavily, Word, and PDF.
+  An adapter should not know what a "must-have" means.
+
+  A schema file only describes a form.
+  It should not open files or use the network.
+
+  The scoring numbers file should only hold numbers and names.
+  It should not talk to the AI.
+
+
+How a run is shaped in memory
+-----------------------------
+There is no family tree of stage classes. You will not find a class named
+NormalizeJobStage that inherits from BaseStage. Each step is a plain
+function:
+
+    def run(ctx):
+        ...
+
+The file stages/__init__.py keeps them in a list called DEFAULT_STAGES.
+The runner in pipeline.py walks that list from top to bottom.
+
+    start
+      |
+      v
+    normalize_job
+      |
+      v
+    research_company
+      |
+      v
+    parse_resume
+      |
+      v
+    analyze_gaps
+      |
+      v
+    rewrite_resume
+      |
+      v
+    verify          -- if this fails, everything below is skipped
+      |
+      v
+    score_fit
+      |
+      v
+    write_outputs
+      |
+      v
+    done
+
+After some steps, the runner also saves a JSON file so you can open the
+intermediate result without using a debugger. JSON here just means "the
+form, saved as text."
+
+
+The honesty boundary, in plain language
+---------------------------------------
+Two kinds of mistakes are easy with an AI resume tool.
+
+Mistake A: the rewrite says the person knows Kubernetes because the job
+asked for Kubernetes, even though the original resume never mentioned it.
+
+Mistake B: the score goes up because the rewrite used the job's favorite
+words, even though the underlying experience did not change.
+
+This project blocks those mistakes in different places.
+
+Mistake A is blocked by the verify step.
+  The original skill list is the law.
+  Nicknames are allowed only if they are in skill_aliases, or if one name
+  clearly contains the other (so "PostgreSQL" can match "SQL" in a fuzzy
+  check used while building the forbidden list; the verifier is stricter
+  about skills_used and also scans the written resume for forbidden words).
+  If verification fails, the run stops. The polished resume file is not
+  written. The website shows an error instead of a fake resume.
+
+Mistake B is blocked by the order of steps and by the score formula.
+  Scoring happens after verification, and scoring does not read "how nice
+  the sentences sound." It reads the gap worksheet: how many must-haves
+  had evidence, how many nice-to-haves were present, and three ratings the
+  gap step already wrote down (seniority, domain fit, keyword overlap).
+  Those three ratings come from the AI during analysis, but they are
+  numbers on the worksheet, and the final percentage is arithmetic.
+
+Research is also not allowed to pretend we saw someone's winning resume.
+The research step writes notes and links. It does not say "this resume was
+selected."
+
+
+What this version does not do
+-----------------------------
+It helps to know the boundaries so you do not go looking for code that is
+not there.
+
+  - There is no special connector for Greenhouse, Lever, or LinkedIn.
+    If you paste a link, the program downloads the page and reads the text.
+    The "job id" is either that link, or a short fingerprint of the text.
+
+  - There is no database. Nothing is stored in Postgres or SQLite.
+    A run is a folder of files under output/.
+
+  - There is no queue. The eight steps run one after another in the same
+    process. If the AI is slow, the website request waits.
+
+  - There is no login and no user account.
+
+  - There is no optical character recognition. A PDF that is only a photo
+    of a resume cannot be read. The program will say the PDF had no text.
+
+  - The learning suggestions are not a course plan. They are the missing
+    must-haves and nice-to-haves, labeled so a person knows what would
+    change the score if they actually gained that skill later.
+
+
+How the pieces sit next to the rest of the repository
+------------------------------------------------------
+    repository root
+      backend/          this documentation, the Python code, tests, examples
+      frontend/         the web page
+      Dockerfile.backend
+      Dockerfile.frontend
+      docker-compose.yml
+
+Docker is only a way to start the same two programs inside containers.
+The API container runs the Python service.
+The frontend container runs a small web server that shows the page and
+forwards any address starting with /api to the API container.
+
+If you are learning the Python, you can ignore Docker until the code makes
+sense on your own machine.

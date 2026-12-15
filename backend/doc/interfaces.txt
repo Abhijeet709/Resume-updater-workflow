@@ -1,0 +1,216 @@
+HOW YOU START A RUN
+====================
+
+There are two doors into the same pipeline: the terminal, and the website's
+HTTP API. HTTP means the browser sends a request to a program that is
+listening on a port. A port is a numbered door on your computer. We use
+port 8000 for the API.
+
+
+The terminal
+------------
+After you install the package, two commands exist:
+
+    resume-updater
+        defined in cli.py
+
+    resume-updater-api
+        defined in api_server.py
+        this only starts the web server
+        it does not tailor a resume by itself
+
+Version:
+
+    resume-updater version
+
+    prints 0.1.0, which is the text in resume_updater/__init__.py
+
+A real run:
+
+    resume-updater run --job <job> --resume <file> [options]
+
+Options:
+
+    --job
+        Required.
+        A path to a text file that contains the job, or a link.
+        The website is the comfortable place to paste a long description.
+        The terminal expects this value to be a path or a link.
+
+    --resume
+        Required.
+        A path to a file that exists.
+        Allowed contents are the ones read_resume understands:
+        .txt, .md, .markdown, .docx, .pdf.
+
+    --out
+        Optional. Default is the folder named output in the current
+        directory.
+        The finished files go in <out>/<run id>/, not directly in <out>/.
+
+    --model
+        Optional.
+        Passed to every AI call as the model name.
+        It does not choose OpenAI versus Ollama. The API key does that.
+        See configuration.txt.
+
+    --skip-research
+        Optional flag. If you include it, research is skipped.
+        There is no value to type after it. Its presence means yes.
+
+    --format
+        Optional. md or docx. Default md.
+        md still writes a markdown resume.
+        docx writes the markdown resume and also a Word file.
+        Any other word is rejected before the pipeline starts.
+
+When it works, the process exits with code 0 and prints the percentage
+and the folder path.
+
+When it fails, the process exits with code 1 and prints
+"Pipeline failed:" plus the error. Some JSON files from earlier steps
+may already be in the run folder.
+
+
+The API server
+--------------
+Start it with:
+
+    resume-updater-api
+
+or, the same thing spelled out:
+
+    uvicorn resume_updater.api:app --host 127.0.0.1 --port 8000
+
+127.0.0.1 means "only this computer can connect."
+Inside Docker we bind to 0.0.0.0 instead, which means "accept connections
+from other containers." That difference is in the Docker command, not in
+api.py.
+
+The app object lives in api.py. A health check used by Docker is:
+
+    GET /api/health
+
+    answer: {"status": "ok"}
+
+GET means "please send me this thing." Nothing is changed.
+
+
+POST /api/run
+-------------
+POST means "please accept this submission."
+The body is multipart form data, which is the same kind of form a browser
+uses when you upload a file.
+
+Fields:
+
+    job
+        Required text. A link, or the full job description.
+
+    resume
+        Required file.
+
+    skip_research
+        Optional text. Treated as yes when the text is
+        1, true, yes, or on, in any mix of capital letters.
+        Anything else, including the default "false", means do the research.
+
+    model
+        Optional text. Blank means "use the default model for whichever
+        vendor we selected."
+
+    output_format
+        Optional text. md or docx. If the value is anything else, we
+        quietly treat it as md. The terminal is stricter and rejects a
+        bad format before starting. The API is looser so a stray form
+        field does not fail the whole request.
+
+File name check:
+
+    We look at the ending of the uploaded file name, lowercased.
+    Allowed: .txt, .md, .markdown, .docx, .pdf
+    .pdf used to be rejected. It is allowed now, as long as the PDF
+    contains real text.
+
+Status codes you should memorize:
+
+    200
+        Success. The body is a RunResponse.
+        It includes run_id, confidence_pct, scorer_version, summary,
+        tailored_resume_md, selection_report, job, company, gaps,
+        risk_flags, skill_improvements, factors, and artifacts_dir.
+
+    400
+        The job text was empty, or the file ending is not allowed.
+        The detail string explains which one.
+
+    422
+        The pipeline ran, and verify refused the rewrite.
+        The detail string names the invented skills or the unknown
+        bullet ids.
+
+    500
+        Something else broke: the AI was unreachable, the PDF had no
+        text, a link did not download, the JSON did not match a form.
+        The detail string is the Python error message.
+        That is helpful while you are developing. It also means you
+        should not expose this server to the public internet as-is,
+        because error text can reveal paths and configuration mistakes.
+
+The uploaded file is copied into a temporary directory and deleted in a
+finally block. "Finally" means "even if we crashed." The output folder
+for the run is not temporary. It stays.
+
+
+Downloading a finished file
+---------------------------
+    GET /api/runs/<run id>/tailored_resume.md
+    GET /api/runs/<run id>/selection_report.json
+
+If the file is not there, the answer is 404, which means "not found."
+The run id we generate does not contain slashes. Do not build a run id
+by trusting a stranger's input if you later add accounts. Today there
+are no accounts, and the id is only used to find a folder under output/.
+
+
+The website's side of the contract
+-----------------------------------
+The page is frontend/src/app.js.
+It sends job, resume, and skip_research to /api/run.
+While you are developing, Vite (the frontend dev server) forwards any
+path that starts with /api to http://127.0.0.1:8000.
+So the page can call /api/run and the request lands on the Python server.
+
+In Docker, nginx does the same forwarding, from the frontend container
+to a host named "api" on port 8000. "api" is the service name in
+docker-compose.yml. Containers on the same compose network can use that
+name as a hostname.
+
+The page shows:
+    the percentage
+    the summary sentence
+    the tailored resume text
+    the skill improvement list
+    the risk flags
+    the factor bars
+    a plain-text snapshot of the job: title, company, seniority,
+    location, must-haves, and nice-to-haves
+
+CORS
+    Browsers block a page on one origin from reading a response from
+    another origin, unless the server says it is allowed.
+    An origin is scheme + host + port, such as http://localhost:5173.
+    api.py lists localhost and 127.0.0.1 on ports 5173, 3000, and 8000.
+    If you open the page from a different host and the browser shows a
+    CORS error, that list is the place to look.
+    When nginx proxies /api, the browser thinks the API is the same
+    origin as the page, so CORS does not get involved.
+
+
+Serving the built website from Python
+--------------------------------------
+At import time, api.py looks for frontend/dist/index.html relative to a
+source checkout. If that folder exists, it serves those static files at
+the root URL. The Docker API image does not contain the frontend build,
+so the container only serves /api. Use the frontend container, or the
+Vite dev server, to see the page.

@@ -1,0 +1,189 @@
+ADAPTERS — THE OUTSIDE WORLD
+=============================
+
+An adapter is a thin layer between our code and somebody else's system.
+Stages are not allowed to import the OpenAI library or the Tavily library
+directly. They call functions in the adapters folder. If we ever switch
+vendors, we edit an adapter and leave the eight stages alone.
+
+There are three adapters.
+
+
+1. The AI adapter
+-----------------
+File: adapters/llm.py
+
+Two functions matter:
+
+    chat_json(...)
+        Send a system instruction and a user message.
+        Expect the answer to be one JSON object.
+        Parse it into the form the caller asked for.
+        Example: the job step asks for a _JobExtract form.
+
+    chat_text(...)
+        Same idea, but return the raw text.
+        The current stages use chat_json, not chat_text.
+        chat_text is there for a future step that wants prose.
+
+How the vendor is chosen
+    Look at the settings.
+    If OPENAI_API_KEY has any non-space characters, use OpenAI.
+    Otherwise use Ollama, a program that runs a model on your machine.
+
+    This decision is not made by the stage. The stage does not pass a
+    vendor name. It only optionally passes a model name, which is the
+    --model flag. That flag changes which model, not which company.
+    If you pass --model llama3.2 while an OpenAI key is set, we will ask
+    OpenAI for a model named llama3.2, which will fail. The flag does not
+    switch you to local mode. Leaving the OpenAI key empty does.
+
+What we send
+    The system message is the prompt file, plus an extra paragraph that
+    says "answer with one JSON object matching this schema" and then the
+    schema itself. A schema here is a description of the blanks, generated
+    from the Pydantic form.
+
+    For OpenAI we also set response_format to json_object, which is a
+    switch that tells their API to try to return JSON.
+
+    For Ollama we do not set that switch. Many local models reject it or
+    ignore it. Instead we clean the text ourselves.
+
+How we clean an Ollama answer
+    Models often wrap JSON in a markdown fence:
+
+        ```json
+        { "title": "Engineer" }
+        ```
+
+    Sometimes they add a sentence before the braces.
+    The adapter deletes a surrounding fence if the whole answer is one
+    fence. If the text still is not valid JSON, it takes the substring
+    from the first "{" to the last "}" and parses that.
+    Then Pydantic checks that the object has the right blanks.
+    If a required blank has the wrong type, this is where the run fails
+    with a validation error.
+
+Temperature
+    Temperature is a dial for randomness. 0 is the most repeatable.
+    The default comes from OPENAI_TEMPERATURE, which is 0.2 if you do
+    not set it.
+    The rewrite step passes 0.3 so wording can vary a little.
+    The verify step passes 0.0 so the checker is as stable as possible.
+
+When Ollama is not running
+    The connection error is turned into a RuntimeError whose message
+    tells you to run "ollama serve", pull the model, or set an OpenAI key.
+    We do that so an intern does not have to decode a low-level socket
+    error.
+
+
+2. The search adapter
+---------------------
+File: adapters/search.py
+
+    search(query, max_results=5) -> a list of SearchHit
+
+    SearchHit has a title, a url, a content snippet, and an optional
+    published date.
+
+    If TAVILY_API_KEY is missing, this function returns an empty list.
+    It does not raise. The research stage usually checks the key first
+    and does not call search at all in that case. The empty-list behavior
+    is a safety net.
+
+    If the key is present, we call Tavily with search_depth "basic" and
+    we do not ask Tavily to write its own answer paragraph. We want the
+    links and snippets so the company notes can cite them.
+
+Tavily is a web search API. We use it because "search the web" is not a
+feature of the AI call by itself in this project. The AI only sees the
+snippets we paste into the prompt.
+
+
+3. The file adapter
+-------------------
+File: adapters/resume_io.py
+
+Reading a resume: read_resume(path)
+
+    .txt, .md, .markdown
+        Read the file as UTF-8 text. UTF-8 is the usual encoding for
+        modern text files, including accented characters.
+
+    .docx
+        This is a Word document. We use a library called python-docx.
+        We keep each non-empty paragraph, joined by newlines.
+        Text that lives only inside a text box or an image is not read.
+        Tables are not read. If a resume is built entirely out of a table,
+        this reader will look empty or incomplete. That is a known limit.
+
+    .pdf
+        We use a library called pypdf.
+        We extract the text of each page and join pages with a blank line.
+        If the result is empty, we raise an error that says the PDF may
+        be a scan. We do not run OCR (we do not look at the pictures and
+        guess the letters).
+
+    Any other ending
+        We raise an error that lists the endings we accept.
+
+Writing markdown: write_markdown(path, text)
+    Create the parent folder if needed, then write UTF-8 text.
+
+Writing Word: write_docx(path, markdown)
+    This is a simple converter, not a full markdown engine.
+    A line that starts with "# " becomes a big heading.
+    "## " becomes a smaller heading. "### " becomes a still smaller one.
+    A line that starts with "- " or "* " becomes a bullet.
+    Any other non-empty line becomes a normal paragraph.
+    Blank lines are skipped, so spacing in the Word file is tighter than
+    in the markdown file.
+
+Loading the job: load_job_text(job_input)
+    Returns two things: the text, and a source label.
+
+    If the input starts with http:// or https://:
+        Download it with a 30 second timeout.
+        Send a user agent header of "resume-updater/0.1" so the remote
+        site can see who is asking.
+        If the body looks like HTML, parse it and delete script, style,
+        nav, footer, and header tags, then keep the visible text.
+        Source label: "url"
+
+    Else if the input is a path to a real file:
+        Read it as UTF-8.
+        Source label: "file"
+
+    Else:
+        The input itself is the job text.
+        Source label: "pasted"
+
+    Job files are always read as text. We do not accept a PDF as the job
+    description. Only the resume may be a PDF or a Word file.
+
+
+Prompts, which sit next to the adapters
+----------------------------------------
+The prompts folder is not an adapter, but it is the other half of every
+AI call. load_prompt("rewrite.md") returns the text of that file.
+
+    normalize_job.md    instructions for step 1
+    research.md         instructions for step 2
+    parse_resume.md     instructions for step 3
+    analyze_gaps.md     instructions for step 4
+    rewrite.md          instructions for step 5
+    verify.md           instructions for the AI part of step 6
+
+The loader first tries to read the file from the installed package.
+That matters after "pip install", when the code may live inside a
+site-packages folder. The project file pyproject.toml tells the packager
+to include the prompts folder. If that lookup fails, the loader reads the
+file sitting next to the Python source, which is what happens when you
+run from a checkout.
+
+When you change a prompt, you are changing the AI's instructions, not the
+honesty checks. The verify step's code still runs even if a prompt says
+"feel free to add skills." Do not weaken the code check to match a looser
+prompt.

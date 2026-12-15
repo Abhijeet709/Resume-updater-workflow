@@ -1,0 +1,59 @@
+CONCEPT — WORKFLOW VS AUTONOMOUS AGENT
+======================================
+
+Two designs people confuse
+--------------------------
+
+Design A — Autonomous multi-agent chat
+  Agents talk to each other in natural language.
+  A "manager" agent decides who speaks next.
+  The conversation ends when someone says they are done.
+
+  Feels smart. Is hard to test. Easy to wander. Expensive.
+  Bad fit for a product that must not invent resume facts.
+
+Design B — Deterministic workflow with LLM nodes (what we want)
+  A graph (or pipeline) decides the order.
+  Each node has a typed input and typed output.
+  LLMs are tools inside nodes, not the traffic controller.
+  Parallelism is explicit.
+  Human pause is explicit.
+
+  Feels more boring. Is maintainable. Matches compliance needs.
+
+
+"Agent" in our vocabulary
+-------------------------
+When we say "Job Fit Agent" we mean:
+
+  a LangGraph node
+  + a prompt specialized for job fit
+  + a Pydantic response model
+  + no side chats with other agents
+
+It is "specialized evaluator," not "independent employee."
+
+
+When free-form agent chatter is okay
+------------------------------------
+Research prototypes, open-ended brainstorming, games.
+
+When it is a poor fit
+---------------------
+Resume rewriting, medical notes, legal drafts, anything where
+fabricated claims create liability.
+
+
+How this maps to LangGraph
+--------------------------
+LangGraph supports both styles. We will force Design B:
+
+  - StateGraph with typed state
+  - Named nodes with clear contracts
+  - Send()/fan-out for parallel evaluators
+  - interrupt() for human approval
+  - No tool-calling loop where an agent invents new job requirements
+
+If you ever feel like adding "let the agents discuss until consensus,"
+stop and ask: can the aggregator resolve this with rules instead?
+Usually yes.

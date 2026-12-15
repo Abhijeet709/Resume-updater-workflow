@@ -1,77 +1,42 @@
 # Resume Updater
 
-Honestly tailor a resume to a job description: research the company/role, reframe existing experience without inventing skills, and produce a transparent fit score plus skill-gap recommendations.
+Honestly tailor a resume to a job description: research the company and role, reframe existing experience without inventing skills, and produce a transparent fit score plus skill-gap recommendations.
+
+```text
+backend/        v1 linear pipeline (reference / prototype)
+backend-v2/     v2 evaluation + approval platform (learn-by-building)
+frontend/       Vite UI
+Dockerfile.backend
+Dockerfile.frontend
+docker-compose.yml
+```
+
+For the new platform, start at [backend-v2/README.txt](backend-v2/README.txt).
 
 ## Requirements
 
 - Python 3.11+
-- **LLM:** `OPENAI_API_KEY`, **or** a local [Ollama](https://ollama.com) server (`ollama serve` + a pulled model)
-- **Research (optional):** `TAVILY_API_KEY` — without it, company intel is inferred from the job text only (or use `--skip-research`)
+- Node.js 22+ (for the UI)
+- **LLM:** `OPENAI_API_KEY`, or a local [Ollama](https://ollama.com) server
+- **Research (optional):** `TAVILY_API_KEY` — without it, company intel is inferred from the job text
 
-## Setup
+## Local setup
+
+**Backend**
 
 ```bash
+cd backend
 python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# macOS/Linux
-source .venv/bin/activate
-
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env
-# Edit .env with your API keys — or leave OPENAI_API_KEY empty to use Ollama
-```
-
-### Ollama fallback
-
-If `OPENAI_API_KEY` is not set, the pipeline uses Ollama’s OpenAI-compatible API:
-
-```bash
-ollama serve
-ollama pull llama3.2
-# optional overrides in .env: OLLAMA_BASE_URL, OLLAMA_MODEL
-```
-
-## Docker
-
-### Recommended: Compose (separate backend + frontend servers)
-
-```bash
-cp .env.example .env
-docker compose up --build
-```
-
-| Service | URL |
-|---------|-----|
-| Frontend (nginx) | http://localhost:5173 |
-| Backend API | http://localhost:8000 |
-
-The frontend container proxies `/api` to the API container.
-
-### Single image (API serves UI)
-
-```bash
-docker build -t resume-updater .
-docker run --rm -p 8000:8000 --env-file .env \
-  --add-host=host.docker.internal:host-gateway \
-  resume-updater
-```
-
-Open http://localhost:8000 (API at `/api`, UI at `/`).
-
-> For local Ollama from Docker, use `OLLAMA_BASE_URL=http://host.docker.internal:11434/v1` (Compose sets this by default).
-
-The frontend lives in [`frontend/`](frontend/) (Vite). The API is FastAPI on port 8000.
-
-**Terminal 1 — API**
-
-```bash
-pip install -e ".[dev]"
 resume-updater-api
-# or: uvicorn resume_updater.api:app --reload --port 8000
 ```
 
-**Terminal 2 — Frontend**
+API: http://127.0.0.1:8000
+
+**Frontend** (second terminal)
 
 ```bash
 cd frontend
@@ -79,16 +44,37 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173 — paste a job URL, upload a resume, and view the tailored resume plus fit score on the same page.
+UI: http://localhost:5173 (proxies `/api` to the backend)
 
-### API
+### Ollama fallback
 
-- `GET /api/health`
-- `POST /api/run` — multipart form: `job`, `resume`, optional `skip_research`, `model`
-- `GET /api/runs/{run_id}/tailored_resume.md`
-- `GET /api/runs/{run_id}/selection_report.json`
+If `OPENAI_API_KEY` is empty, the pipeline uses Ollama:
 
-## CLI Usage
+```bash
+ollama serve
+ollama pull llama3.2
+```
+
+Optional overrides in `backend/.env`: `OLLAMA_BASE_URL`, `OLLAMA_MODEL`.
+
+## Docker
+
+From the repository root, with `backend/.env` in place:
+
+```bash
+docker compose up --build
+```
+
+| Service | URL |
+|---------|-----|
+| Frontend | http://localhost:5173 |
+| Backend API | http://localhost:8000 |
+
+The frontend container proxies `/api` to the API container. Compose points Ollama at `http://host.docker.internal:11434/v1` unless `OLLAMA_BASE_URL` is set.
+
+## CLI
+
+From `backend/` after install:
 
 ```bash
 resume-updater run \
@@ -97,60 +83,29 @@ resume-updater run \
   --out output/
 ```
 
-Job input can be a file path or a URL. Resume input supports `.txt`, `.md`, `.docx`, and `.pdf`.
-
-### Flags
+Resume input: `.txt`, `.md`, `.docx`, `.pdf`.
 
 | Flag | Description |
 |------|-------------|
-| `--job` | Path to JD file or job posting URL |
-| `--resume` | Path to resume (`.txt` / `.md` / `.docx` / `.pdf`) |
+| `--job` | Path to a JD file, a job URL, or pasted text via a file |
+| `--resume` | Resume file |
 | `--out` | Output directory (default: `output/`) |
-| `--model` | Override model name (OpenAI or Ollama) |
-| `--skip-research` | Skip web research (offline/dev) |
-| `--format` | Output format: `md` or `docx` (default: `md`) |
+| `--model` | Override model name |
+| `--skip-research` | Skip web research |
+| `--format` | `md` or `docx` |
 
-## Outputs
+Each run writes `output/<run_id>/` with `tailored_resume.md`, `selection_report.md` / `.json`, and stage artifacts.
 
-Each run writes `output/<run_id>/`:
+## API
 
-- `tailored_resume.md` (and `.docx` if requested)
-- `selection_report.json` / `selection_report.md`
-- Intermediate artifacts: `job.json`, `company.json`, `resume_canonical.json`, `gaps.json`, `rewrite_plan.json`
-
-## Pipeline
-
-1. Normalize job → `JobSpec`
-2. Research company/role → `CompanyIntel` (cited sources)
-3. Parse resume → `ResumeCanonical`
-4. Gap analysis → `GapReport` + `RewritePlan`
-5. Constrained rewrite → `TailoredResume`
-6. Verify no invented skills
-7. Deterministic fit score (`scorer_version: v1`)
+- `GET /api/health`
+- `POST /api/run` — multipart: `job`, `resume`, optional `skip_research`, `model`
+- `GET /api/runs/{run_id}/tailored_resume.md`
+- `GET /api/runs/{run_id}/selection_report.json`
 
 ## Tests
 
 ```bash
+cd backend
 pytest
-```
-
-## Smoke run
-
-With keys in `.env`:
-
-```bash
-resume-updater run --job examples/sample_job.md --resume examples/sample_resume.md --out output/
-```
-
-Without research:
-
-```bash
-resume-updater run --job examples/sample_job.md --resume examples/sample_resume.md --skip-research
-```
-
-With local Ollama (no OpenAI/Tavily keys):
-
-```bash
-# ensure `ollama serve` is running and OLLAMA_MODEL is pulled
-resume-updater run --job examples/sample_job.md --resume examples/sample_resume.md --skip-research
 ```

@@ -1,0 +1,204 @@
+CLASS DIAGRAM — THE FORMS AND HOW THEY CONNECT
+===============================================
+
+A class diagram is a map of the nouns in the program: the forms, and which
+form contains which other form.
+
+Important: the eight stages are not classes. They are functions. You will
+not see them as boxes that inherit from a parent stage. The boxes below are
+the data.
+
+
+Picture 1. The job, the company notes, and the resume
+------------------------------------------------------
+
+    JobSpec
+      id, title, company, location, seniority
+      must_haves, nice_to_haves, domain_keywords
+      responsibilities, raw_text, source
+
+    CompanyIntel
+      company_summary
+      products, culture_signals, hiring_themes, tech_stack_hints
+      sources  ----contains many---->  SourceRef
+                                         url, snippet, date
+
+    ResumeCanonical   (the original resume, structured)
+      contact  ----contains one---->  ContactInfo
+                                        name, email, phone, location, links
+      summary
+      experience --contains many-->  ExperienceRole
+                                       id, company, title, start, end
+                                       bullets --contains many--> ExperienceBullet
+                                                                    id, text
+      education --contains many-->   EducationItem
+                                       institution, degree, year
+      skills
+      achievements
+      skill_aliases     (a dictionary: nickname -> real skill name)
+      raw_text          (the whole file, as plain text)
+
+
+Picture 2. The comparison and the rewrite plan
+-----------------------------------------------
+
+    GapReport
+      strong_matches --contains many--> MatchItem
+      soft_matches   --contains many--> MatchItem
+                                          requirement
+                                          evidence_ids
+                                          notes
+                                          strength     (strong, soft, or thin)
+      missing_critical     (list of strings)
+      missing_nice         (list of strings)
+      evidence_map         (requirement text -> bullet ids)
+      seniority_fit        (a number from 0 to 1)
+      domain_alignment     (a number from 0 to 1)
+      keyword_overlap      (a number from 0 to 1)
+
+    RewritePlan
+      allowed_changes --contains many--> AllowedChange
+                                           description
+                                           evidence_ids
+                                           target_section   (usually "experience")
+      forbidden            (skills and claims that must not appear)
+      tone_notes
+      emphasis_keywords
+
+
+Picture 3. The rewritten resume and the score sheet
+----------------------------------------------------
+
+    TailoredResume
+      markdown         (the full resume as text with # headings)
+      skills_used      (the skills the rewrite says it used)
+      evidence_map     (a label -> list of original bullet ids)
+      summary          (a note about what changed, not the resume summary)
+
+    SelectionReport
+      confidence_pct      (0 to 100)
+      scorer_version      (today this is the text "v1")
+      factors --contains many--> FactorScore
+                                   name, weight, raw, weighted, notes
+      skill_improvements --contains many--> SkillImprovement
+                                              skill, priority, reason,
+                                              impact_on_score
+      risk_flags          (short warning sentences)
+      summary             (a paragraph that says this is a heuristic)
+
+
+Picture 4. The folder that holds all of the above
+--------------------------------------------------
+
+    PipelineContext
+      inputs the person gave us
+        job_input, resume_path, out_dir
+        run_id, model, skip_research, output_format
+      scratch text
+        resume_raw_text, job_raw_text
+      the forms, filled in one by one
+        job            -> JobSpec
+        company        -> CompanyIntel
+        resume         -> ResumeCanonical
+        gaps           -> GapReport
+        rewrite_plan   -> RewritePlan
+        tailored       -> TailoredResume
+        report         -> SelectionReport
+      artifacts_dir    (the output/<run id> path, once created)
+
+    Two methods on that object:
+      ensure_artifacts_dir()
+          create the output folder if it does not exist yet
+      write_json(name, model)
+          save a form as a pretty-printed JSON file inside that folder
+
+At the start of a run, job, company, resume, gaps, rewrite_plan, tailored,
+and report are all empty (None). Each stage fills one or two of them.
+If you open a stage and see "if ctx.job is None: raise ...", that sentence
+means "the earlier stage that was supposed to fill the job form did not
+run, so I refuse to guess."
+
+
+Picture 5. Other small types you will bump into
+------------------------------------------------
+
+    Settings                (config.py)
+      the .env values: API keys, model names, Ollama address
+      this is not saved inside the run folder
+
+    SearchHit               (adapters/search.py)
+      one web search result: title, url, content, published_date
+      used only while research is running, then folded into SourceRef
+
+    RunResponse             (api.py)
+      the JSON the website receives
+      it copies fields out of the context
+      it is not the thing stages pass to each other
+
+    VerifyError             (stages/verify.py)
+      a kind of error
+      raised when the rewrite invented a skill or cited a bullet that
+      does not exist
+      the API turns it into HTTP status 422
+
+    _JobExtract             (inside normalize_job.py)
+    _GapBundle              (inside analyze_gaps.py)
+    VerificationResult      (inside verify.py)
+      these exist only so the AI has a shape to fill
+      the underscore on _JobExtract and _GapBundle means "private to this
+      file, other modules should not import it"
+      they are not fields on PipelineContext
+
+
+How to read a box when you are in the code
+-------------------------------------------
+Open the matching file under schemas/. Each line that looks like
+
+    title: str = ""
+
+means "a blank named title, holding text, defaulting to empty."
+
+    must_haves: list[str] = Field(default_factory=list)
+
+means "a blank named must_haves, holding a list of strings, starting as
+an empty list."
+
+    seniority_fit: float = Field(default=0.5, ge=0.0, le=1.0)
+
+means "a decimal number, default 0.5, and Pydantic will reject a value
+below 0 or above 1." ge means greater than or equal. le means less than
+or equal.
+
+If you want the meaning of a particular blank in words, use schemas.txt.
+This file is the map of which form contains which other form.
+
+
+How the code folders depend on each other
+------------------------------------------
+This is not a class diagram. It is "who is allowed to import whom,"
+which is the question that comes up when a file will not run because of
+a circular import.
+
+    cli and api
+        depend on pipeline and on the stage list
+
+    pipeline
+        depends on the schema forms, because the context's fields have
+        those types
+        pipeline does not import the stage files
+
+    stages
+        depend on pipeline (for the context type),
+        on schemas, on adapters, on prompts,
+        and the score stage also depends on scoring
+
+    adapters
+        depend on config
+        they do not import stages
+
+    schemas
+        depend only on Pydantic
+
+So the arrow of knowledge points inward: the doors (cli, api) know about
+the runner, the runner knows about forms, the steps know about forms and
+about adapters, and the forms know about nothing else.

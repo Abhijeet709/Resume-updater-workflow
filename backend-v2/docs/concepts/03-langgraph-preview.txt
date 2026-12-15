@@ -1,0 +1,47 @@
+CONCEPT — LANGGRAPH (PREVIEW FOR PHASE 5)
+=========================================
+
+You do not need to install LangGraph yet.
+This note is a map so Phase 0 vocabulary sticks.
+
+
+What a graph is here
+--------------------
+Nodes = functions
+Edges = "after A, run B"
+State = a TypedDict or dataclass shared by all nodes
+
+Example (simplified):
+
+  START -> ingest -> identify_domain -> retrieve_context
+        -> [job_fit | skills | ats | impact | domain | recruiter]  (parallel)
+        -> aggregate
+        -> interrupt (human)
+        -> optimize
+        -> verify
+        -> export
+        -> END
+
+
+Parallelism
+-----------
+In a normal for-loop, six evaluators run one after another.
+In LangGraph, you can fan-out so they run concurrently, then fan-in
+to aggregate. That is one of the main reasons we chose it.
+
+
+Interrupt
+---------
+aggregate finishes -> graph pauses -> API returns recommendations
+user decides -> API resumes graph with decisions -> optimize continues
+
+Without a checkpointer, a process restart forgets the pause.
+With a checkpointer, the pause survives.
+
+
+What we will NOT do in early phases
+-----------------------------------
+Do not memorize every LangGraph API today.
+First make the state models solid (Phase 1).
+Then make LLM structured calls solid (Phase 3).
+Then wire the graph (Phase 5).

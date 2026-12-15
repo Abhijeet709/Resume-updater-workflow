@@ -1,0 +1,113 @@
+CONFIGURATION
+=============
+
+Settings are read by config.py.
+The class is named Settings.
+It looks at two places:
+
+  1. The real environment variables of the process.
+  2. A file named .env in the current working directory.
+
+The current working directory is the folder your terminal was in when
+you started the program. If you start the API from the backend folder,
+it reads backend/.env. If you start it from somewhere else, it will not
+see that file unless you copy it or export the variables yourself.
+
+Docker Compose injects backend/.env into the API container as real
+environment variables, so the file does not need to exist inside the
+image.
+
+Unknown names in the environment are ignored. A typo in a variable name
+will look like "the setting is still the default," not like a crash.
+
+get_settings() remembers the first answer. That is a cache.
+Tests call clear_settings_cache() so one test does not leak keys into
+the next test.
+
+
+The variables
+-------------
+Copy backend/.env.example to backend/.env and edit it.
+
+OPENAI_API_KEY
+    Default: empty.
+    If this has any character that is not a space, every AI call goes
+    to OpenAI.
+    If it is empty or only spaces, every AI call goes to Ollama.
+
+OPENAI_MODEL
+    Default: gpt-4o-mini
+    Used only when the vendor is OpenAI and the user did not pass --model.
+
+OPENAI_TEMPERATURE
+    Default: 0.2
+    The randomness dial for AI calls that do not set their own temperature.
+    The name says OPENAI, but the same number is used for Ollama too.
+    That is a historical name, not a sign that Ollama is skipped.
+
+TAVILY_API_KEY
+    Default: empty.
+    If empty, we do not search the web.
+    The research step still runs, and it asks the AI to stick to the job
+    text.
+    This key does not choose the AI vendor.
+
+OLLAMA_BASE_URL
+    Default: http://localhost:11434/v1
+    The OpenAI-compatible address of a local Ollama server.
+    The /v1 at the end matters. It is the prefix the OpenAI client adds
+    its path onto.
+    Inside Docker Compose, if you do not set this, Compose sets it to
+    http://host.docker.internal:11434/v1
+    so the container can reach Ollama on your machine rather than looking
+    for Ollama inside the container, where it is not installed.
+    host.docker.internal is a special name. Compose also adds it in
+    extra_hosts, which is required on some Linux setups.
+
+OLLAMA_MODEL
+    Default: llama3.2
+    Used when the vendor is Ollama and the user did not pass --model.
+    You must have pulled that model once:
+        ollama pull llama3.2
+    A different name is fine if you change this variable and pull that
+    model instead.
+
+OLLAMA_API_KEY
+    Default: the word ollama
+    Ollama does not check this key. The OpenAI client refuses to start
+    without some key string, so we send a dummy.
+
+
+The decision table
+------------------
+Read this when a run "mysteriously" uses the wrong computer.
+
+    OpenAI key    Tavily key    skip research?    Who writes text    Research
+    ------------  ------------  ----------------  -----------------  -----------
+    set           set           no                OpenAI             web search
+    set           empty         no                OpenAI             job text only
+    empty         set           no                Ollama             web search
+    empty         empty         no                Ollama             job text only
+    either        either        yes               the vendor above   a skip note,
+                                                                     no AI call
+                                                                     for research
+
+"empty" includes a value that is only spaces.
+
+--model and the model field on the website replace the model name only.
+They never move you from OpenAI to Ollama or the other way.
+
+
+What is not a setting
+---------------------
+The score weights are not in .env. They are in scoring/weights.py so a
+change is a code change with a version bump, not a silent environment
+tweak.
+
+The list of stages is not in .env. It is DEFAULT_STAGES in
+stages/__init__.py.
+
+The output folder is a command-line or API choice, defaulting to output
+under the current directory. In Docker, the working directory is /app,
+and Compose mounts a volume at /app/output so the files survive after
+the container stops.

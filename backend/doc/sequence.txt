@@ -1,0 +1,261 @@
+SEQUENCE — WHAT HAPPENS, IN ORDER
+==================================
+
+This file is a storyboard. Read it next to architecture.txt.
+"Sequence" means the order of messages, not a new kind of code.
+
+
+Story 1. Someone uses the terminal
+----------------------------------
+The person has already installed the program and opened a terminal inside
+the backend folder. They type:
+
+    resume-updater run --job examples/sample_job.md --resume examples/sample_resume.md
+
+Here is the order of events.
+
+    Person
+      |
+      |  types the command
+      v
+    cli.py  (the function named run_cmd)
+      |
+      |  checks that --format is either md or docx
+      |  builds an empty PipelineContext:
+      |     job input = the job path
+      |     resume path = the resume file
+      |     output folder = output/   (unless they passed --out)
+      |     a new run id, like 20261128T103000Z-ab12cd34
+      v
+    pipeline.py  (the function named run_pipeline)
+      |
+      |  creates the folder output/<run id>/
+      |
+      |  for each of the eight stages:
+      |     print the stage name
+      |     call that stage's run(ctx)
+      |     if that stage is supposed to save JSON, save it now
+      v
+    the context now has a report
+      |
+      v
+    cli.py prints something like:
+      Done. Confidence 72.5% -> output\2026...
+
+If any stage throws an error, the loop stops. The terminal prints
+"Pipeline failed:" and the reason, and the command exits with code 1.
+Code 1 means "this did not succeed." Files from earlier stages are left
+on disk so you can see how far it got. The final tailored resume is only
+written by the last stage, so a failure in verify means you will not get
+tailored_resume.md for that run.
+
+
+Story 2. Someone uses the website
+---------------------------------
+The person opens the web page, pastes a job link or the job text, chooses
+a resume file, and clicks the button.
+
+    Browser
+      |
+      |  sends a form to POST /api/run
+      |  the form has:
+      |     job          the link or the pasted text
+      |     resume       the file
+      |     skip_research   optional checkbox
+      v
+    api.py  (the function named run_updater)
+      |
+      |  if the job text is blank, answer 400
+      |     400 means "your request was incomplete or invalid"
+      |
+      |  look at the file name ending
+      |     allowed: .txt .md .markdown .docx .pdf
+      |     anything else: answer 400
+      |
+      |  save the upload into a temporary folder
+      |
+      |  build a PipelineContext, same as the terminal does
+      v
+    run_pipeline   (the exact same eight steps)
+      |
+      +-- if verify says the rewrite invented a skill
+      |       answer 422
+      |       422 means "we understood you, but we refuse this result"
+      |
+      +-- if something else breaks (AI is down, PDF is empty, ...)
+      |       answer 500
+      |       500 means "the server failed"
+      |       the message is the error text
+      |
+      +-- if everything works
+              answer 200 with a JSON object
+              that object includes the percentage, the rewritten resume
+              as markdown text, the gap list, the job form, and more
+      |
+      v
+    always: delete the temporary upload
+    the output/<run id>/ folder is kept
+
+The browser then draws the percentage, the resume text, the skill gaps,
+and the score breakdown. It does not run any of the eight steps itself.
+
+
+Story 3. The eight steps handing work forward
+----------------------------------------------
+Each step only adds its own sheet. Later steps read earlier sheets.
+
+    normalize_job
+        reads the job path, link, or text
+        asks the AI for a tidy job form
+        result: ctx.job
+
+    research_company
+        reads ctx.job
+        maybe searches the web, maybe skips
+        asks the AI for company notes, unless research was skipped
+        result: ctx.company
+
+    parse_resume
+        reads the resume file from disk
+        asks the AI to split it into contact, jobs, bullets, skills
+        result: ctx.resume
+        note: this step does not need the company notes
+              it still waits its turn because the list is linear
+
+    analyze_gaps
+        reads the job, the company notes, and the resume
+        asks the AI for a match list and a rewrite plan
+        then adds any job skill the person does not have onto a
+        "do not invent these" list
+        result: ctx.gaps and ctx.rewrite_plan
+
+    rewrite_resume
+        reads all of the above
+        asks the AI for a rewritten resume in markdown
+        result: ctx.tailored
+
+    verify
+        reads the original skills and the rewritten resume
+        does not trust the AI's promise
+        checks the skill list in code
+        if something new slipped in, stop the whole run
+
+    score_fit
+        reads the gap worksheet
+        does math, does not call the AI
+        result: ctx.report
+
+    write_outputs
+        reads the rewritten resume and the report
+        writes the files a person will open
+
+
+Story 4. Choosing OpenAI or the local model
+-------------------------------------------
+Every time a stage needs the AI, it calls chat_json in adapters/llm.py.
+That function decides where to send the request.
+
+    stage calls chat_json
+        |
+        v
+    is OPENAI_API_KEY set to something other than blank spaces?
+        |
+        +-- yes --> send the request to OpenAI
+        |           ask for a JSON object specifically
+        |
+        +-- no  --> send the request to Ollama on this computer
+                    (default address http://localhost:11434/v1)
+                    |
+                    +-- Ollama is not running
+                    |     raise a clear error:
+                    |     start Ollama, or set an OpenAI key
+                    |
+                    +-- Ollama answers
+                          the answer might be wrapped in ```json fences
+                          or have a sentence before the JSON
+                          the adapter strips that and keeps the JSON object
+
+The stage always gets back a filled-in form, or an error. The stage does
+not contain an if-statement about which vendor is in use.
+
+
+Story 5. Research, the three branches
+-------------------------------------
+research_company is the step with the most forks.
+
+    start research
+        |
+        v
+    did the person pass --skip-research, or tick the checkbox?
+        |
+        +-- yes --> write a company note that says research was skipped
+        |           do not call search
+        |           do not call the AI
+        |           done
+        |
+        +-- no
+              |
+              v
+            is TAVILY_API_KEY set?
+              |
+              +-- no  --> tell the AI: you only have the job text,
+              |           do not invent facts about the company
+              |
+              +-- yes --> run three web searches:
+                            what the company is
+                            how they hire for this kind of role
+                            engineering blog or tech stack
+                          keep unique links, at most 12 snippets
+                          give those snippets to the AI
+              |
+              v
+            AI writes CompanyIntel
+              |
+              v
+            if the AI forgot to list sources, but we did have search hits,
+            copy those links into the sources list ourselves
+
+
+Story 6. The honesty check, up close
+-------------------------------------
+verify runs after the rewrite and before the score.
+
+    1. Build the set of allowed skill names.
+       Start with every skill on the original resume.
+       Add every nickname and every canonical name from skill_aliases.
+
+    2. Look at tailored.skills_used.
+       Any name that is not allowed is "invented."
+
+    3. Look at the forbidden list from the gap step.
+       If a forbidden phrase of at least 3 characters appears in the
+       rewritten markdown as a whole word, and that phrase is not itself
+       an allowed skill, it is "invented."
+
+    4. Ask the AI, with temperature 0, to list skills in the rewrite that
+       were not in the original. Temperature 0 means "be as repeatable as
+       you can, do not get creative."
+       Only keep a suggestion if our own allowed-set check also rejects it.
+       We do not let the AI veto a skill we already consider allowed.
+
+    5. Look at evidence_map on the rewritten resume.
+       Every id it cites must be a role id or a bullet id that exists on
+       the original resume. If the rewrite cites exp9-b9 and the original
+       only has exp1-b1, that is a failure.
+
+    6. If the invented list or the unknown-id list is non-empty, raise
+       VerifyError. The message names the problems.
+       score_fit and write_outputs never run.
+
+A nickname such as JS is accepted when the original resume's alias map
+says JS means JavaScript, because both strings were added to the allowed
+set in step 1.
+
+
+What "the request is waiting" means
+------------------------------------
+The website does not start the eight steps in the background and give you
+a ticket number to poll. The browser's request stays open until the last
+step finishes or a step fails. A full run can take a minute or more,
+because several of the steps wait on the AI. That is expected with the
+current design.

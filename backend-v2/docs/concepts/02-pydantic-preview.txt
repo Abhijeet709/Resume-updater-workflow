@@ -1,0 +1,41 @@
+CONCEPT — PYDANTIC (PREVIEW FOR PHASE 1)
+=======================================
+
+What problem it solves
+----------------------
+LLMs return text. Text lies.
+If you ask for JSON, you sometimes get markdown fences, missing fields,
+or a score of 150 out of 100.
+
+Pydantic lets you declare:
+
+  class Recommendation(BaseModel):
+      title: str
+      priority: Literal["high", "medium", "low"]
+      evidence_resume: list[str]
+      evidence_job: list[str]
+
+Then:
+  Recommendation.model_validate(data)
+
+rejects bad shapes before they poison the next step.
+
+
+Why we define schemas BEFORE prompts
+------------------------------------
+The schema is the contract.
+The prompt is the instruction to fill the contract.
+If you write the prompt first, you invent fields casually and every
+downstream consumer breaks.
+
+
+Mental model
+------------
+Pydantic model  ~=  a paper form with typed blanks
+Validation      ~=  a clerk who refuses incomplete forms
+model_dump()    ~=  photocopy the filled form as a dictionary
+JSON Schema     ~=  the blank form description you can also show an LLM
+
+
+You will practice this in Phase 1.
+For now, just remember: every agent output is a model, not a paragraph.
