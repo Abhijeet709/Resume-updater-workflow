@@ -29,8 +29,6 @@ def resolve_provider(settings: Settings | None = None) -> str:
     provider = (settings.llm_provider).strip().lower()
     if provider is None or provider == "":
         raise ValueError("LLM provider is not set")
-    if provider not in _REGISTRY:
-        raise ValueError(f"LLM provider {provider} is not supported")
     return provider
 
 @register("openai")
@@ -45,3 +43,19 @@ def build_openai(settings: Settings) -> LLM:
     if settings.llm_base_url.strip():
         kwargs["base_url"] = settings.llm_base_url
     return ChatOpenAI(**kwargs)
+
+@lru_cache
+def get_llm() -> LLM:
+    settings = get_settings()
+    provider = resolve_provider(settings)
+
+    try:
+        builder = _REGISTRY[provider]
+    except KeyError as e:
+        known = ", ".join(sorted(_REGISTRY))
+        raise ValueError(f"Unsupported LLM provider {provider!r}. Known: {known}") from e
+    return builder(settings)
+
+def clear_llm_cache() -> None:
+    get_llm.cache_clear()
+    get_settings.cache_clear()
