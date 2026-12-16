@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Protocol
+from typing import Protocol, Callable
 
 from langchain_openai import OpenAIEmbeddings
 
