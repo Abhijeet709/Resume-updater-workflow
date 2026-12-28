@@ -6,8 +6,7 @@ from typing import Callable, Protocol
 from qdrant_client import QdrantClient
 from qdrant_client.http.models import Distance, PointStruct, VectorParams
 
-from models.hits import SearchHit, VectorPoint
-from models.models import Settings
+from models.models import SearchHit, Settings, VectorPoint
 
 class VectorStore(Protocol):
     def ensure_collection(self, vector_size: int) -> None: ...
@@ -46,12 +45,12 @@ class QdrantStore:
             return
         self.client.create_collection(
             collection_name=self.collection,
-            vectors_config=VectorParams(sixe=vector_size, distance=Distance.COSINE),
+            vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
         )
 
     def upsert(self, points: list[VectorPoint]) -> None:
         payload = [
-            pointStruct(
+            PointStruct(
                 id=p.id,
                 vector=p.vector,
                 payload={"text": p.text, "source": p.source, **p.metadata}
@@ -61,12 +60,12 @@ class QdrantStore:
         self.client.upsert(collection_name=self.collection, points=payload)
 
     def search(self, vector: list[float], limit: int = 20) -> list[SearchHit]:
-        hits = self.client.search(
+        hits = self.client.query_points(
             collection_name=self.collection,
-            query_vector=vector,
+            query=vector,
             limit=limit,
             with_payload=True,
-        )
+        ).points
         return [
             SearchHit(
                 id=str(h.id),

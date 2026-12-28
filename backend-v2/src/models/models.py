@@ -1,6 +1,7 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from dataclasses import _DefaultFactory, dataclass, field
-from pydantic import BaseModel, Field, Literal
+from dataclasses import dataclass, field
+from typing import Literal
+from pydantic import BaseModel, Field
 
 
 class Settings(BaseSettings):
@@ -40,21 +41,21 @@ class VectorPoint:
 
 class ResumeProfile(BaseModel):
     raw_text: str
-    skills: list[str] = Fiield(defaulut_factory=list)
+    skills: list[str] = Field(default_factory=list)
     experience_summary: str = ""
 
 class JobProfile(BaseModel):
     raw_text: str
     title: str = ""
-    must_haves: list[str] = Field(dfault_factory=list)
-    nice_to_haves: list[str] = Field(dfault_factory=list)
-    responsibilities: list[str] = Field(dfault_factory=list)
+    must_haves: list[str] = Field(default_factory=list)
+    nice_to_haves: list[str] = Field(default_factory=list)
+    responsibilities: list[str] = Field(default_factory=list)
 
 class DomainContext(BaseModel):
     industry: str = ""
     role: str = ""
     seniority: str = ""
-    chunkd: list[str] = Field(default_factory=list)
+    chunks: list[str] = Field(default_factory=list)
 
 class Recommendation(BaseModel):
     id: str
@@ -71,4 +72,3 @@ class Assessment(BaseModel):
     gaps: list[str] = Field(default_factory=list)
     recommendations: list[Recommendation] = Field(default_factory=list)
     summary: str = ""
-    

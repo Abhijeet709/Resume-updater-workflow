@@ -11,6 +11,10 @@ requires-python = ">=3.11"
 dependencies = [
   "pydantic>=2.6.0",
   "pydantic-settings>=2.2.0",
+  "langchain-openai>=0.3.0",
+  "qdrant-client>=1.10.0",
+  "python-docx>=1.1.0",
+  "pypdf>=5.0.0",
 ]
 
 [project.optional-dependencies]
@@ -19,11 +23,18 @@ dev = [
 ]
 
 # Later phases will add:
-#   langgraph, langchain-core, openai, fastapi, uvicorn,
-#   python-docx, pymupdf, sqlalchemy, redis, httpx, ...
+#   langgraph, fastapi, uvicorn, sqlalchemy, redis, httpx, ...
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/resume_platform"]
+packages = [
+  "src/embeddings",
+  "src/ingest",
+  "src/llms",
+  "src/models",
+  "src/search_reranker",
+  "src/services",
+  "src/vector_engine",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

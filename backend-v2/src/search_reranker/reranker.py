@@ -3,11 +3,10 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Callable, Protocol
 
-from models.hits import SearchHit
-from models.models import Settings
+from models.models import SearchHit, Settings
 
 class Reranker(Protocol):
-    def rerank(self, query: str, hits: list[SearchHit], kop_k: int = 5) -> list[SearchHit]: ...
+    def rerank(self, query: str, hits: list[SearchHit], top_k: int = 5) -> list[SearchHit]: ...
 
 Builder = Callable[[Settings], Reranker]
 _REGISTRY: dict[str, Builder] = {}
